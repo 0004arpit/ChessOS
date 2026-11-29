@@ -1,0 +1,661 @@
+/**
+ * Row Level Security tests against the local Supabase stack.
+ *
+ *   pnpm db:start && pnpm db:reset && pnpm test:rls
+ *
+ * Each run creates fresh users (A, B, demo) through the admin API, seeds one row per table for each
+ * with the service role, then checks what the anon key and each user's JWT can see and change.
+ * Every user is deleted at the end, which also exercises ON DELETE CASCADE.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Database } from "../../apps/web/lib/supabase/database.types";
+import { type Db, loadLocalConfig, makeClient } from "./local-supabase";
+
+type Tables = Database["public"]["Tables"];
+type TableName = keyof Tables;
+
+const cfg = loadLocalConfig();
+const admin = makeClient(cfg.url, cfg.serviceRoleKey);
+const anon = makeClient(cfg.url, cfg.anonKey);
+const runId = randomUUID().slice(0, 8);
+
+const PERMISSION_DENIED = "42501"; // missing grant or RLS WITH CHECK violation
+const FK_VIOLATION = "23503";
+
+interface TestUser {
+  id: string;
+  email: string;
+  client: Db;
+}
+
+interface Seed {
+  accountId: string;
+  gameId: string;
+  puzzleId: string;
+  /** A second puzzle with no review yet, for puzzle_reviews insert tests. */
+  sparePuzzleId: string;
+  tacticEventId: number;
+  positionCacheId: number;
+}
+
+const createdUserIds: string[] = [];
+let sharedCacheId: number | null = null;
+
+function must<T>(res: { data: T; error: { message: string } | null }, what: string): NonNullable<T> {
+  if (res.error || res.data === null || res.data === undefined) {
+    throw new Error(`${what}: ${res.error?.message ?? "no data"}`);
+  }
+  return res.data;
+}
+
+let fenKeyCounter = Math.floor(Math.random() * 1e9);
+const nextFenKey = () => ++fenKeyCounter;
+
+async function makeUser(label: string): Promise<TestUser> {
+  const email = `rls-${label}-${runId}@example.test`;
+  const password = `pw-${randomUUID()}`;
+  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (created.error || !created.data.user) throw new Error(`createUser ${label}: ${created.error?.message}`);
+  createdUserIds.push(created.data.user.id);
+  const client = makeClient(cfg.url, cfg.anonKey);
+  const signIn = await client.auth.signInWithPassword({ email, password });
+  if (signIn.error) throw new Error(`signIn ${label}: ${signIn.error.message}`);
+  return { id: created.data.user.id, email, client };
+}
+
+/** One row in every user-owned table, written with the service role. */
+async function seedUser(userId: string, label: string): Promise<Seed> {
+  const account = must(
+    await admin
+      .from("chess_accounts")
+      .insert({ user_id: userId, username: `${label}_${runId}` })
+      .select("id")
+      .single(),
+    "seed chess_accounts",
+  );
+  must(
+    await admin
+      .from("archive_months")
+      .insert({ account_id: account.id, user_id: userId, year_month: "2026-10", etag: 'W/"seed"', status: "complete" })
+      .select()
+      .single(),
+    "seed archive_months",
+  );
+  const game = must(
+    await admin
+      .from("games")
+      .insert({
+        user_id: userId,
+        account_id: account.id,
+        platform_game_url: `https://www.chess.com/game/live/${label}-${runId}`,
+        pgn: "1. e4 e5 *",
+        played_at: "2026-10-15T12:00:00Z",
+        time_class: "blitz",
+        user_color: "white",
+        result: "win",
+        ply_count: 2,
+      })
+      .select("id")
+      .single(),
+    "seed games",
+  );
+  must(
+    await admin
+      .from("game_analysis")
+      .insert({
+        game_id: game.id,
+        user_id: userId,
+        engine_id: "sf19-lite-single",
+        depth: 12,
+        evals: [20, 30, 25],
+        best_moves: ["e2e4", "e7e5", "g1f3"],
+        classes: [0, 0],
+      })
+      .select()
+      .single(),
+    "seed game_analysis",
+  );
+  const event = must(
+    await admin
+      .from("tactic_events")
+      .insert({ user_id: userId, game_id: game.id, ply: 1, motif: "fork", role: "missed", eval_swing: 20, detector_version: 1 })
+      .select("id")
+      .single(),
+    "seed tactic_events",
+  );
+  must(
+    await admin
+      .from("weakness_scores")
+      .insert({ user_id: userId, motif: "fork", opportunities: 3, misses: 1 })
+      .select()
+      .single(),
+    "seed weakness_scores",
+  );
+  const puzzle = must(
+    await admin
+      .from("puzzles")
+      .insert({
+        user_id: userId,
+        game_id: game.id,
+        ply: 1,
+        fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        solution: ["e7e5"],
+        motif: "fork",
+      })
+      .select("id")
+      .single(),
+    "seed puzzles",
+  );
+  must(await admin.from("puzzle_reviews").insert({ puzzle_id: puzzle.id, user_id: userId }).select().single(), "seed puzzle_reviews");
+  const spare = must(
+    await admin
+      .from("puzzles")
+      .insert({ user_id: userId, game_id: game.id, ply: 2, fen: "8/8/8/8/8/8/8/K6k w - - 0 1", solution: ["a1a2"] })
+      .select("id")
+      .single(),
+    "seed spare puzzle",
+  );
+  const cache = must(
+    await admin
+      .from("position_cache")
+      .insert({ owner_id: userId, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 20, best_move: "e2e4" })
+      .select("id")
+      .single(),
+    "seed position_cache",
+  );
+  must(
+    await admin
+      .from("rate_limits")
+      .insert({ user_id: userId, bucket: "import", window_start: "2026-11-29T10:00:00Z", count: 1 })
+      .select()
+      .single(),
+    "seed rate_limits",
+  );
+  return {
+    accountId: account.id,
+    gameId: game.id,
+    puzzleId: puzzle.id,
+    sparePuzzleId: spare.id,
+    tacticEventId: event.id,
+    positionCacheId: cache.id,
+  };
+}
+
+/** How to address a seeded row in each table, and a harmless column change to attempt. */
+interface Target {
+  table: TableName;
+  match: (s: Seed, uid: string) => Record<string, string | number>;
+  patch: Record<string, unknown>;
+}
+
+/** Read-only to clients: writes go through validated server routes with the service role. */
+interface ServerManagedTarget extends Target {
+  /** A row A would own, used to prove A cannot insert even its own data. */
+  ownRow: (s: Seed, uid: string) => Record<string, unknown>;
+}
+
+const SERVER_MANAGED: ServerManagedTarget[] = [
+  {
+    table: "chess_accounts",
+    match: (s) => ({ id: s.accountId }),
+    patch: { last_synced_at: "2030-01-01T00:00:00Z" },
+    ownRow: (_s, uid) => ({ user_id: uid, username: `own_${runId}` }),
+  },
+  {
+    table: "archive_months",
+    match: (s) => ({ account_id: s.accountId, year_month: "2026-10" }),
+    patch: { etag: "hacked" },
+    ownRow: (s, uid) => ({ user_id: uid, account_id: s.accountId, year_month: "2026-09" }),
+  },
+  {
+    table: "games",
+    match: (s) => ({ id: s.gameId }),
+    patch: { analysis_status: "failed" },
+    ownRow: (s, uid) => ({
+      user_id: uid,
+      account_id: s.accountId,
+      platform_game_url: `https://www.chess.com/game/live/own-${runId}`,
+      pgn: "1. d4 *",
+      played_at: "2026-10-01T00:00:00Z",
+      time_class: "rapid",
+      user_color: "black",
+      result: "loss",
+      ply_count: 1,
+    }),
+  },
+  {
+    table: "game_analysis",
+    match: (s) => ({ game_id: s.gameId }),
+    patch: { depth: 20 },
+    ownRow: (s, uid) => ({
+      game_id: s.gameId,
+      user_id: uid,
+      engine_id: "fake-engine",
+      depth: 30,
+      evals: [32000, 32000, 32000],
+      best_moves: ["e2e4", "e7e5", "g1f3"],
+      classes: [0, 0],
+    }),
+  },
+  {
+    table: "tactic_events",
+    match: (s) => ({ id: s.tacticEventId }),
+    patch: { eval_swing: 99 },
+    ownRow: (s, uid) => ({ user_id: uid, game_id: s.gameId, ply: 2, motif: "pin", role: "found", eval_swing: 10, detector_version: 1 }),
+  },
+  {
+    table: "weakness_scores",
+    match: (_s, uid) => ({ user_id: uid, motif: "fork" }),
+    patch: { misses: 0 },
+    ownRow: (_s, uid) => ({ user_id: uid, motif: "pin" }),
+  },
+  {
+    table: "puzzles",
+    match: (s) => ({ id: s.puzzleId }),
+    patch: { ply: 7 },
+    ownRow: (s, uid) => ({ user_id: uid, game_id: s.gameId, ply: 3, fen: "8/8/8/8/8/8/8/K6k w - - 0 1", solution: ["a1a2"] }),
+  },
+];
+
+/** Client-writable, own rows only. */
+const CLIENT_WRITABLE: Target[] = [
+  { table: "puzzle_reviews", match: (s) => ({ puzzle_id: s.puzzleId }), patch: { reps: 9 } },
+  { table: "position_cache", match: (s) => ({ id: s.positionCacheId }), patch: { eval: 999 } },
+];
+
+/** Column holding the owner id, per table. */
+const ownerColumn = (t: TableName) => (t === "profiles" ? "id" : t === "position_cache" ? "owner_id" : "user_id");
+
+// supabase-js's generic typing can't follow a table name chosen at runtime; these helpers
+// keep the dynamic loops readable. Every call still goes through PostgREST and RLS.
+const from = (db: Db, t: TableName) => db.from(t) as any;
+
+async function adminGet(t: Target, s: Seed, uid: string) {
+  const { data, error } = await from(admin, t.table).select("*").match(t.match(s, uid));
+  if (error) throw new Error(error.message);
+  return data as Record<string, unknown>[];
+}
+
+let A: TestUser;
+let B: TestUser;
+let demo: TestUser;
+let seedA: Seed;
+let seedB: Seed;
+let seedDemo: Seed;
+
+beforeAll(async () => {
+  [A, B, demo] = await Promise.all([makeUser("a"), makeUser("b"), makeUser("demo")]);
+  must(await admin.from("profiles").update({ role: "demo" }).eq("id", demo.id).select().single(), "make demo");
+  [seedA, seedB, seedDemo] = await Promise.all([seedUser(A.id, "a"), seedUser(B.id, "b"), seedUser(demo.id, "demo")]);
+  const shared = must(
+    await admin
+      .from("position_cache")
+      .insert({ owner_id: null, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 35, best_move: "d2d4" })
+      .select("id")
+      .single(),
+    "seed shared position_cache",
+  );
+  sharedCacheId = shared.id;
+});
+
+afterAll(async () => {
+  for (const id of createdUserIds) await admin.auth.admin.deleteUser(id);
+  if (sharedCacheId !== null) await admin.from("position_cache").delete().eq("id", sharedCacheId);
+});
+
+describe("signup trigger", () => {
+  it("creates a profiles row with role=user and games_quota=1500", async () => {
+    const { data, error } = await A.client.from("profiles").select("id, role, games_quota").eq("id", A.id).single();
+    expect(error).toBeNull();
+    expect(data).toEqual({ id: A.id, role: "user", games_quota: 1500 });
+  });
+});
+
+describe("reads: user A vs user B", () => {
+  describe.each([...SERVER_MANAGED, ...CLIENT_WRITABLE])("$table", (t) => {
+    it("A cannot read B's row", async () => {
+      const { data, error } = await from(A.client, t.table).select("*").match(t.match(seedB, B.id));
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    });
+
+    it("A can read its own row", async () => {
+      const { data, error } = await from(A.client, t.table).select("*").match(t.match(seedA, A.id));
+      expect(error).toBeNull();
+      expect(data).toHaveLength(1);
+    });
+
+    it("A only ever sees rows it owns", async () => {
+      const { data, error } = await from(A.client, t.table).select("*");
+      expect(error).toBeNull();
+      const owners = new Set((data as Record<string, unknown>[]).map((r) => r[ownerColumn(t.table)]));
+      // position_cache additionally exposes shared rows (owner null), tested separately below.
+      owners.delete(null);
+      expect([...owners]).toEqual([A.id]);
+    });
+  });
+
+  it("A cannot see demo rows while signed in (demo is read through a session-less client)", async () => {
+    const { data } = await A.client.from("games").select("id").eq("id", seedDemo.gameId);
+    expect(data).toEqual([]);
+  });
+});
+
+describe("server-managed tables: no direct client writes", () => {
+  describe.each(SERVER_MANAGED)("$table", (t) => {
+    it("A cannot insert, even a row it would own", async () => {
+      const { error } = await from(A.client, t.table).insert(t.ownRow(seedA, A.id));
+      expect(error?.code).toBe(PERMISSION_DENIED);
+    });
+
+    it("A cannot update its own row", async () => {
+      const before = await adminGet(t, seedA, A.id);
+      const { error } = await from(A.client, t.table).update(t.patch).match(t.match(seedA, A.id));
+      expect(error?.code).toBe(PERMISSION_DENIED);
+      expect(await adminGet(t, seedA, A.id)).toEqual(before);
+    });
+
+    it("A cannot delete its own row", async () => {
+      const { error } = await from(A.client, t.table).delete().match(t.match(seedA, A.id));
+      expect(error?.code).toBe(PERMISSION_DENIED);
+      expect(await adminGet(t, seedA, A.id)).toHaveLength(1);
+    });
+
+    it("A cannot update or delete B's row", async () => {
+      const before = await adminGet(t, seedB, B.id);
+      const upd = await from(A.client, t.table).update(t.patch).match(t.match(seedB, B.id));
+      expect(upd.error?.code).toBe(PERMISSION_DENIED);
+      const del = await from(A.client, t.table).delete().match(t.match(seedB, B.id));
+      expect(del.error?.code).toBe(PERMISSION_DENIED);
+      expect(await adminGet(t, seedB, B.id)).toEqual(before);
+    });
+  });
+});
+
+describe("client-writable tables: own rows only", () => {
+  describe.each(CLIENT_WRITABLE)("$table", (t) => {
+    it("A cannot update B's row", async () => {
+      const before = await adminGet(t, seedB, B.id);
+      const { data, error } = await from(A.client, t.table).update(t.patch).match(t.match(seedB, B.id)).select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await adminGet(t, seedB, B.id)).toEqual(before);
+    });
+
+    it("A cannot delete B's row", async () => {
+      const { data, error } = await from(A.client, t.table).delete().match(t.match(seedB, B.id)).select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await adminGet(t, seedB, B.id)).toHaveLength(1);
+    });
+
+    it("A can update its own row", async () => {
+      const { data, error } = await from(A.client, t.table).update(t.patch).match(t.match(seedA, A.id)).select();
+      expect(error).toBeNull();
+      expect(data).toHaveLength(1);
+    });
+  });
+
+  it("puzzle_reviews: A can insert and delete a review for its own puzzle", async () => {
+    const ins = await A.client.from("puzzle_reviews").insert({ puzzle_id: seedA.sparePuzzleId, user_id: A.id }).select("puzzle_id");
+    expect(ins.error).toBeNull();
+    expect(ins.data).toEqual([{ puzzle_id: seedA.sparePuzzleId }]);
+    const del = await A.client.from("puzzle_reviews").delete().eq("puzzle_id", seedA.sparePuzzleId).select("puzzle_id");
+    expect(del.error).toBeNull();
+    expect(del.data).toHaveLength(1);
+  });
+
+  it("puzzle_reviews: A cannot insert a review owned by B", async () => {
+    const { error } = await A.client.from("puzzle_reviews").insert({ puzzle_id: seedB.sparePuzzleId, user_id: B.id });
+    expect(error?.code).toBe(PERMISSION_DENIED);
+  });
+
+  it("puzzle_reviews: A cannot attach its own review to B's puzzle (composite FK)", async () => {
+    const { error } = await A.client.from("puzzle_reviews").insert({ puzzle_id: seedB.sparePuzzleId, user_id: A.id });
+    expect(error?.code).toBe(FK_VIOLATION);
+  });
+
+  it("position_cache: A cannot insert a row owned by B", async () => {
+    const { error } = await A.client
+      .from("position_cache")
+      .insert({ owner_id: B.id, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 0 });
+    expect(error?.code).toBe(PERMISSION_DENIED);
+  });
+});
+
+describe("game_analysis.critical constraint (service role writes)", () => {
+  const CHECK_VIOLATION = "23514";
+
+  it("rejects a non-array critical", async () => {
+    const { error } = await admin.from("game_analysis").update({ critical: { ply: 3 } }).eq("game_id", seedA.gameId);
+    expect(error?.code).toBe(CHECK_VIOLATION);
+  });
+
+  it("rejects a critical payload over 16 KiB", async () => {
+    const huge = Array.from({ length: 64 }, (_, i) => ({ ply: i, pv: "e2e4 ".repeat(200) }));
+    const { error } = await admin.from("game_analysis").update({ critical: huge }).eq("game_id", seedA.gameId);
+    expect(error?.code).toBe(CHECK_VIOLATION);
+  });
+
+  it("accepts a small array", async () => {
+    const { error } = await admin
+      .from("game_analysis")
+      .update({ critical: [{ ply: 1, pv: ["e7e5", "g1f3"] }] })
+      .eq("game_id", seedA.gameId);
+    expect(error).toBeNull();
+  });
+});
+
+describe("profiles", () => {
+  it("A sees only its own profile", async () => {
+    const { data, error } = await A.client.from("profiles").select("id");
+    expect(error).toBeNull();
+    expect(data).toEqual([{ id: A.id }]);
+  });
+
+  it("A cannot escalate its own role", async () => {
+    const { error } = await A.client.from("profiles").update({ role: "admin" }).eq("id", A.id);
+    expect(error?.code).toBe(PERMISSION_DENIED);
+  });
+
+  it("A cannot raise its own games_quota", async () => {
+    const { error } = await A.client.from("profiles").update({ games_quota: 999_999 }).eq("id", A.id);
+    expect(error?.code).toBe(PERMISSION_DENIED);
+  });
+
+  it("A cannot sneak role in alongside an allowed column", async () => {
+    const { error } = await A.client.from("profiles").update({ display_name: "x", role: "demo" }).eq("id", A.id);
+    expect(error?.code).toBe(PERMISSION_DENIED);
+    const row = must(await admin.from("profiles").select("role, games_quota").eq("id", A.id).single(), "read A");
+    expect(row).toEqual({ role: "user", games_quota: 1500 });
+  });
+
+  it("A can update its own display_name", async () => {
+    const { data, error } = await A.client.from("profiles").update({ display_name: "Alice" }).eq("id", A.id).select("display_name");
+    expect(error).toBeNull();
+    expect(data).toEqual([{ display_name: "Alice" }]);
+  });
+
+  it("A cannot update B's display_name", async () => {
+    const { data, error } = await A.client.from("profiles").update({ display_name: "pwned" }).eq("id", B.id).select();
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it("A cannot insert or delete profiles", async () => {
+    const ins = await A.client.from("profiles").insert({ id: randomUUID() });
+    expect(ins.error?.code).toBe(PERMISSION_DENIED);
+    const del = await A.client.from("profiles").delete().eq("id", A.id);
+    expect(del.error?.code).toBe(PERMISSION_DENIED);
+  });
+});
+
+describe("anonymous visitor", () => {
+  const DEMO_TABLES: TableName[] = ["profiles", "chess_accounts", "games", "game_analysis", "tactic_events", "weakness_scores", "puzzles"];
+
+  it.each(DEMO_TABLES)("reads only demo rows from %s", async (table) => {
+    const { data, error } = await from(anon, table).select("*");
+    expect(error).toBeNull();
+    const rows = data as Record<string, unknown>[];
+    const owners = new Set(rows.map((r) => r[ownerColumn(table)]));
+    expect(owners.has(demo.id)).toBe(true);
+    expect(owners.has(A.id)).toBe(false);
+    expect(owners.has(B.id)).toBe(false);
+    // Any other demo profiles in the DB are fine; no non-demo owner is.
+    const { data: demoIds } = await admin.from("profiles").select("id").eq("role", "demo");
+    const allowed = new Set((demoIds ?? []).map((r) => r.id));
+    for (const o of owners) expect(allowed.has(o as string)).toBe(true);
+  });
+
+  it("cannot read user A's game by id", async () => {
+    const { data, error } = await anon.from("games").select("id").eq("id", seedA.gameId);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it.each(["archive_months", "position_cache", "puzzle_reviews", "rate_limits", "import_leases"] as TableName[])(
+    "has no access at all to %s",
+    async (table) => {
+      const { error } = await from(anon, table).select("*");
+      expect(error?.code).toBe(PERMISSION_DENIED);
+    },
+  );
+
+  it("cannot insert, update or delete anything (including demo rows)", async () => {
+    const ins = await anon.from("chess_accounts").insert({ user_id: demo.id, username: `anon_${runId}` });
+    expect(ins.error?.code).toBe(PERMISSION_DENIED);
+    const upd = await anon.from("games").update({ analysis_status: "failed" }).eq("id", seedDemo.gameId);
+    expect(upd.error?.code).toBe(PERMISSION_DENIED);
+    const del = await anon.from("games").delete().eq("id", seedDemo.gameId);
+    expect(del.error?.code).toBe(PERMISSION_DENIED);
+    const prof = await anon.from("profiles").update({ display_name: "anon" }).eq("id", demo.id);
+    expect(prof.error?.code).toBe(PERMISSION_DENIED);
+    const cache = await anon.from("position_cache").insert({ owner_id: null, fen_key: nextFenKey(), engine_id: "x", depth: 1, eval: 0 });
+    expect(cache.error?.code).toBe(PERMISSION_DENIED);
+    expect(await admin.from("games").select("analysis_status").eq("id", seedDemo.gameId).single()).toMatchObject({
+      data: { analysis_status: "pending" },
+    });
+  });
+});
+
+describe("position_cache: shared rows", () => {
+  it("A reads its own rows and shared rows, never B's", async () => {
+    const { data, error } = await A.client.from("position_cache").select("id, owner_id");
+    expect(error).toBeNull();
+    const ids = new Set((data ?? []).map((r) => r.id));
+    expect(ids.has(sharedCacheId!)).toBe(true);
+    expect(ids.has(seedA.positionCacheId)).toBe(true);
+    expect(ids.has(seedB.positionCacheId)).toBe(false);
+    for (const r of data ?? []) expect([A.id, null]).toContain(r.owner_id);
+  });
+
+  it("A cannot insert a shared row", async () => {
+    const { error } = await A.client
+      .from("position_cache")
+      .insert({ owner_id: null, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 0 });
+    expect(error?.code).toBe(PERMISSION_DENIED);
+  });
+
+  it("A cannot update or delete a shared row", async () => {
+    const upd = await A.client.from("position_cache").update({ eval: -500 }).eq("id", sharedCacheId!).select();
+    expect(upd.error).toBeNull();
+    expect(upd.data).toEqual([]);
+    const del = await A.client.from("position_cache").delete().eq("id", sharedCacheId!).select();
+    expect(del.error).toBeNull();
+    expect(del.data).toEqual([]);
+    const row = must(await admin.from("position_cache").select("eval, owner_id").eq("id", sharedCacheId!).single(), "shared row");
+    expect(row).toEqual({ eval: 35, owner_id: null });
+  });
+
+  it("A cannot turn its own row into a shared row", async () => {
+    const { error } = await A.client.from("position_cache").update({ owner_id: null }).eq("id", seedA.positionCacheId);
+    expect(error?.code).toBe(PERMISSION_DENIED);
+  });
+
+  it("A can insert its own row", async () => {
+    const { error } = await A.client
+      .from("position_cache")
+      .insert({ owner_id: A.id, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 10, best_move: "g1f3" });
+    expect(error).toBeNull();
+  });
+});
+
+describe("server-only tables", () => {
+  it("rate_limits: A reads only its own counters", async () => {
+    const { data, error } = await A.client.from("rate_limits").select("user_id");
+    expect(error).toBeNull();
+    expect(data).toEqual([{ user_id: A.id }]);
+  });
+
+  it("rate_limits: A cannot insert, update or delete, even its own rows", async () => {
+    const ins = await A.client.from("rate_limits").insert({ user_id: A.id, bucket: "import", window_start: "2026-11-29T11:00:00Z" });
+    expect(ins.error?.code).toBe(PERMISSION_DENIED);
+    const upd = await A.client.from("rate_limits").update({ count: 0 }).eq("user_id", A.id);
+    expect(upd.error?.code).toBe(PERMISSION_DENIED);
+    const del = await A.client.from("rate_limits").delete().eq("user_id", A.id);
+    expect(del.error?.code).toBe(PERMISSION_DENIED);
+  });
+
+  it("import_leases: no client access at all", async () => {
+    const sel = await A.client.from("import_leases").select("*");
+    expect(sel.error?.code).toBe(PERMISSION_DENIED);
+    const upd = await A.client.from("import_leases").update({ holder_user_id: A.id }).eq("slot", 1);
+    expect(upd.error?.code).toBe(PERMISSION_DENIED);
+  });
+});
+
+describe("account deletion", () => {
+  it("deleting B's auth user cascades through every user-owned table", async () => {
+    const { error } = await admin.auth.admin.deleteUser(B.id);
+    expect(error).toBeNull();
+    const tables: TableName[] = [
+      "profiles",
+      "chess_accounts",
+      "archive_months",
+      "games",
+      "game_analysis",
+      "tactic_events",
+      "weakness_scores",
+      "puzzles",
+      "puzzle_reviews",
+      "position_cache",
+      "rate_limits",
+    ];
+    for (const table of tables) {
+      const { count, error: e } = await from(admin, table)
+        .select("*", { count: "exact", head: true })
+        .eq(ownerColumn(table), B.id);
+      expect(e, table).toBeNull();
+      expect(count, table).toBe(0);
+    }
+  });
+});
+
+describe("import_leases and account deletion", () => {
+  it("deleting a user who holds an import lease succeeds and frees the slot", async () => {
+    const holder = await makeUser("leaseholder");
+    const now = Date.now();
+    must(
+      await admin
+        .from("import_leases")
+        .update({
+          holder_user_id: holder.id,
+          acquired_at: new Date(now).toISOString(),
+          expires_at: new Date(now + 60_000).toISOString(),
+        })
+        .eq("slot", 2)
+        .select()
+        .single(),
+      "take lease",
+    );
+    try {
+      const { error } = await admin.auth.admin.deleteUser(holder.id);
+      expect(error).toBeNull();
+      const lease = must(await admin.from("import_leases").select("holder_user_id").eq("slot", 2).single(), "read lease");
+      expect(lease.holder_user_id).toBeNull();
+    } finally {
+      await admin.from("import_leases").update({ holder_user_id: null, acquired_at: null, expires_at: null }).eq("slot", 2);
+    }
+  });
+});

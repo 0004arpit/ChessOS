@@ -1,0 +1,2 @@
+-- Local seed data (runs after migrations on `supabase db reset`).
+-- Demo-mode data is seeded on Day 11 by scripts/, not here.

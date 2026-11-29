@@ -1,6 +1,7 @@
 {
   "name": "chessos",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=20"
@@ -8,13 +9,21 @@
   "scripts": {
     "dev": "pnpm --filter @chessos/web dev",
     "build": "pnpm -r run build",
-    "typecheck": "pnpm -r run typecheck && tsc -p scripts/tsconfig.json --noEmit",
+    "typecheck": "pnpm -r run typecheck && tsc -p scripts/tsconfig.json --noEmit && tsc -p supabase/tests/tsconfig.json --noEmit",
     "test": "pnpm -r run test",
+    "test:rls": "vitest run --config supabase/tests/vitest.config.ts",
+    "db:start": "supabase start -x studio,imgproxy,vector,logflare,edge-runtime,realtime,storage-api,postgres-meta,supavisor",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:types": "supabase gen types --lang typescript --schema public > apps/web/lib/supabase/database.types.ts",
     "check:chesscom-etag": "tsx scripts/check-chesscom-etag.ts"
   },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "@types/node": "^26.6.11",
+    "supabase": "^3.4.0",
     "tsx": "^4.23.15",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   }
 }
