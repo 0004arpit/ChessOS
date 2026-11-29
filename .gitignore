@@ -1,0 +1,22 @@
+_agent_logs/
+CLAUDE.local.md
+.agents/
+
+# deps & build
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+
+# Stockfish engine files are copied from node_modules at predev/prebuild
+apps/web/public/stockfish/
+
+# env
+.env
+.env*.local
+
+# Env files
+.env*
+!.env.example
