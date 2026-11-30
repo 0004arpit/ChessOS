@@ -8,9 +8,21 @@ import { GameViewer } from "./GameViewer";
 
 export const metadata: Metadata = { title: "Game · ChessOS" };
 
-export default async function GamePage({ params }: { params: Promise<{ id: string }> }) {
+/** `?ply=N` opens the board at that ply (links from /insights). Invalid values are ignored. */
+const plyParam = z.coerce.number().int().min(0).max(2000);
+
+export default async function GamePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
+  const rawPly = (await searchParams).ply;
+  const parsedPly = plyParam.safeParse(Array.isArray(rawPly) ? rawPly[0] : rawPly);
+  const initialPly = parsedPly.success ? parsedPly.data : 0;
 
   const supabase = await createClient();
   const {
@@ -45,6 +57,7 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         </Link>
       </nav>
       <GameViewer
+        key={`${game.id}:${initialPly}`}
         game={{
           id: game.id,
           pgn: game.pgn,
@@ -62,6 +75,7 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
           link,
         }}
         initialAnalysis={analysis ? analysisFromRow(analysis) : null}
+        initialPly={initialPly}
       />
     </div>
   );

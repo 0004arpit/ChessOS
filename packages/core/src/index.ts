@@ -4,3 +4,6 @@
  */
 export * from "./win";
 export * from "./analysis";
+export * from "./openings";
+export * from "./tactics";
+export * from "./weakness";

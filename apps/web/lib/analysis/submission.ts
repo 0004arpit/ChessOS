@@ -5,9 +5,11 @@ import {
   MATE_BASE,
   MATE_THRESHOLD,
   analyseGame,
+  detectBook,
   encodeEval,
   moveClassCode,
   type GameReport,
+  type Opening,
 } from "@chessos/core";
 import { ANALYSIS_DEPTHS, ENGINE_ID, MAX_PV } from "./config";
 import { sideToMove } from "./fen";
@@ -39,6 +41,9 @@ export interface ValidatedAnalysis {
   classes: number[];
   report: GameReport;
   critical: CriticalMoment[];
+  /** Leading plies found in the opening book (classed "book", not scored). */
+  bookPlies: number;
+  opening: Opening | null;
 }
 
 /** Server-side eval for a game-over position (never trusted from the client). */
@@ -104,11 +109,14 @@ export function validateSubmission(
     bestMoves.push(bm);
   }
 
+  // Book detection runs on the server's own replay, so the client can't choose which moves count.
+  const { bookPlies, opening } = detectBook(positions.map((p) => p.fen));
   const report = analyseGame({
     evals,
     bestMoves,
     playedMoves: positions.slice(1).map((p) => p.uci!),
     firstMover: sideToMove(positions[0]!.fen),
+    bookPlies,
   });
 
   const critical = report.critical.map((ply) => ({
@@ -121,6 +129,14 @@ export function validateSubmission(
 
   return {
     ok: true,
-    value: { evals, bestMoves, classes: report.plies.map((p) => moveClassCode(p.cls)), report, critical },
+    value: {
+      evals,
+      bestMoves,
+      classes: report.plies.map((p) => moveClassCode(p.cls)),
+      report,
+      critical,
+      bookPlies,
+      opening,
+    },
   };
 }

@@ -15,5 +15,8 @@
   },
   "devDependencies": {
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0"
   }
 }

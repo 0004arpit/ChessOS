@@ -13,7 +13,7 @@ import { CLASS_MARK, MoveList } from "@/components/game/MoveList";
 import { SummaryCard } from "@/components/game/SummaryCard";
 import { sideToMove } from "@/lib/analysis/fen";
 import { replayPgn } from "@/lib/analysis/positions";
-import type { AnalysisView } from "@/lib/analysis/view";
+import { type AnalysisView, bookPliesOf } from "@/lib/analysis/view";
 
 export interface ViewerGame {
   id: string;
@@ -43,7 +43,15 @@ function uciToSan(fen: string, uci: string | null): string | null {
   }
 }
 
-export function GameViewer({ game, initialAnalysis }: { game: ViewerGame; initialAnalysis: AnalysisView | null }) {
+export function GameViewer({
+  game,
+  initialAnalysis,
+  initialPly = 0,
+}: {
+  game: ViewerGame;
+  initialAnalysis: AnalysisView | null;
+  initialPly?: number;
+}) {
   const router = useRouter();
   const parsed = useMemo(() => {
     try {
@@ -55,7 +63,7 @@ export function GameViewer({ game, initialAnalysis }: { game: ViewerGame; initia
   const positions = parsed?.positions ?? [];
   const last = Math.max(0, positions.length - 1);
 
-  const [ply, setPly] = useState(0);
+  const [ply, setPly] = useState(() => Math.max(0, Math.min(last, initialPly)));
   const [orientation, setOrientation] = useState<"white" | "black">(game.userColor);
   const [analysis, setAnalysis] = useState<AnalysisView | null>(
     initialAnalysis && initialAnalysis.evals.length === positions.length ? initialAnalysis : null,
@@ -88,6 +96,7 @@ export function GameViewer({ game, initialAnalysis }: { game: ViewerGame; initia
         bestMoves: analysis.bestMoves,
         playedMoves: positions.slice(1).map((p) => p.uci!),
         firstMover: sideToMove(positions[0]!.fen),
+        bookPlies: bookPliesOf(analysis.classes),
       });
     } catch {
       return null;

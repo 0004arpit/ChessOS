@@ -1,6 +1,7 @@
 import type { GameReport, SideSummary } from "@chessos/core";
 
 const ROWS: { key: keyof SideSummary["counts"]; label: string; className: string }[] = [
+  { key: "book", label: "Book", className: "text-neutral-500" },
   { key: "best", label: "Best", className: "text-emerald-400" },
   { key: "excellent", label: "Excellent", className: "text-emerald-300" },
   { key: "good", label: "Good", className: "text-neutral-300" },

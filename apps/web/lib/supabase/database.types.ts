@@ -53,14 +53,14 @@ isOneToOne: false
                   ]
                 },"game_analysis": {
                   Row: {
-                    "accuracy_black": number | null,"accuracy_white": number | null,"best_moves": (string)[],"classes": (number)[],"created_at": string,"critical": NonNullable<Json>,"depth": number,"engine_id": string,"evals": (number)[],"game_id": string,"user_id": string
+                    "accuracy_black": number | null,"accuracy_white": number | null,"best_moves": (string)[],"classes": (number)[],"created_at": string,"critical": NonNullable<Json>,"depth": number,"engine_id": string,"evals": (number)[],"game_id": string,"summary": Json | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accuracy_black"?: number | null,"accuracy_white"?: number | null,"best_moves": (string)[],"classes": (number)[],"created_at"?: string,"critical"?: NonNullable<Json>,"depth": number,"engine_id": string,"evals": (number)[],"game_id": string,"user_id": string
+                    "accuracy_black"?: number | null,"accuracy_white"?: number | null,"best_moves": (string)[],"classes": (number)[],"created_at"?: string,"critical"?: NonNullable<Json>,"depth": number,"engine_id": string,"evals": (number)[],"game_id": string,"summary"?: Json | null,"user_id": string
                   }
                   Update: {
-                    "accuracy_black"?: number | null,"accuracy_white"?: number | null,"best_moves"?: (string)[],"classes"?: (number)[],"created_at"?: string,"critical"?: NonNullable<Json>,"depth"?: number,"engine_id"?: string,"evals"?: (number)[],"game_id"?: string,"user_id"?: string
+                    "accuracy_black"?: number | null,"accuracy_white"?: number | null,"best_moves"?: (string)[],"classes"?: (number)[],"created_at"?: string,"critical"?: NonNullable<Json>,"depth"?: number,"engine_id"?: string,"evals"?: (number)[],"game_id"?: string,"summary"?: Json | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -257,14 +257,14 @@ isOneToOne: false
                   ]
                 },"weakness_scores": {
                   Row: {
-                    "confidence": Database["public"]['Enums']["confidence_level"],"decayed_rate": number | null,"misses": number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities": number,"shrunk_score": number | null,"updated_at": string,"user_id": string
+                    "confidence": Database["public"]['Enums']["confidence_level"],"decayed_rate": number | null,"events": number,"misses": number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities": number,"severity": number | null,"shrunk_score": number | null,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"misses"?: number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"shrunk_score"?: number | null,"updated_at"?: string,"user_id": string
+                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"events"?: number,"misses"?: number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"severity"?: number | null,"shrunk_score"?: number | null,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"misses"?: number,"motif"?: Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"shrunk_score"?: number | null,"updated_at"?: string,"user_id"?: string
+                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"events"?: number,"misses"?: number,"motif"?: Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"severity"?: number | null,"shrunk_score"?: number | null,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -292,7 +292,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "analysis_status": "pending"|"queued"|"running"|"done"|"failed","archive_status": "pending"|"partial"|"complete"|"error","chess_platform": "chesscom"|"lichess","confidence_level": "low"|"medium"|"high","game_result": "win"|"loss"|"draw","piece_color": "white"|"black","tactic_motif": "hanging_piece"|"fork"|"pin"|"back_rank","tactic_role": "found"|"missed"|"allowed","time_class": "bullet"|"blitz"|"rapid"|"daily"|"classical","user_role": "user"|"admin"|"demo"
+            "analysis_status": "pending"|"queued"|"running"|"done"|"failed","archive_status": "pending"|"partial"|"complete"|"error","chess_platform": "chesscom"|"lichess","confidence_level": "low"|"medium"|"high","game_result": "win"|"loss"|"draw","piece_color": "white"|"black","tactic_motif": "hanging_piece"|"fork_or_double_attack"|"pin_or_skewer"|"back_rank"|"missed_mate"|"allowed_mate"|"missed_win"|"opening_blunder"|"endgame_blunder","tactic_role": "found"|"missed"|"allowed","time_class": "bullet"|"blitz"|"rapid"|"daily"|"classical","user_role": "user"|"admin"|"demo"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -408,7 +408,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "analysis_status": ["pending", "queued", "running", "done", "failed"],"archive_status": ["pending", "partial", "complete", "error"],"chess_platform": ["chesscom", "lichess"],"confidence_level": ["low", "medium", "high"],"game_result": ["win", "loss", "draw"],"piece_color": ["white", "black"],"tactic_motif": ["hanging_piece", "fork", "pin", "back_rank"],"tactic_role": ["found", "missed", "allowed"],"time_class": ["bullet", "blitz", "rapid", "daily", "classical"],"user_role": ["user", "admin", "demo"]
+            "analysis_status": ["pending", "queued", "running", "done", "failed"],"archive_status": ["pending", "partial", "complete", "error"],"chess_platform": ["chesscom", "lichess"],"confidence_level": ["low", "medium", "high"],"game_result": ["win", "loss", "draw"],"piece_color": ["white", "black"],"tactic_motif": ["hanging_piece", "fork_or_double_attack", "pin_or_skewer", "back_rank", "missed_mate", "allowed_mate", "missed_win", "opening_blunder", "endgame_blunder"],"tactic_role": ["found", "missed", "allowed"],"time_class": ["bullet", "blitz", "rapid", "daily", "classical"],"user_role": ["user", "admin", "demo"]
           }
         }
 } as const

@@ -23,6 +23,26 @@ describe("validateSubmission", () => {
     expect(r.value.critical[0]!.best).toBe("d8e7");
   });
 
+  it("detects the opening book server-side: book plies are classed 'book' and not scored", () => {
+    const r = validateSubmission(game, { evals, bestMoves: best });
+    if (!r.ok) throw new Error(r.message);
+    // 1.e4 e5 2.Qh5 is in the book (Wayward Queen Attack); 2...Nc6 leaves it.
+    expect(r.value.bookPlies).toBe(3);
+    expect(r.value.opening).toEqual({ eco: "C20", name: "King's Pawn Game: Wayward Queen Attack" });
+    expect(r.value.classes.slice(0, 3).map((c) => moveClassFromCode(c))).toEqual(["book", "book", "book"]);
+    expect(moveClassFromCode(r.value.classes[3]!)).not.toBe("book");
+    expect(r.value.report.white.counts.book).toBe(2);
+    expect(r.value.report.white.moves).toBe(2); // Bc4, Qxf7#
+  });
+
+  it("finds no book in a game from a custom start position", () => {
+    const custom = replayPgn('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n\n1. e4 Kd7 *').positions;
+    const r = validateSubmission(custom, { evals: [300, 300, 300], bestMoves: ["e2e4", "e8d7", "e1d2"] });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.value.bookPlies).toBe(0);
+    expect(r.value.opening).toBeNull();
+  });
+
   it("rejects wrong lengths", () => {
     expect(validateSubmission(game, { evals: evals.slice(1), bestMoves: best }).ok).toBe(false);
   });

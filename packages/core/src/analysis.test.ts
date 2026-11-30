@@ -5,13 +5,17 @@ import {
   classifyMove,
   clampedCp,
   encodeEval,
+  accuracyWinPercent,
   formatEval,
+  gameAccuracy,
+  harmonicMean,
   isMateEval,
   matePlies,
   moveAccuracy,
   moveClassCode,
   moveClassFromCode,
   toWhitePov,
+  volatilityWeights,
   winPercentFromEval,
 } from "./analysis";
 
@@ -203,5 +207,112 @@ describe("analyseGame", () => {
     });
     expect(r.white.accuracy).toBeGreaterThanOrEqual(99.9);
     expect(r.critical).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lichess game accuracy (volatility-weighted mean + harmonic mean)
+// ---------------------------------------------------------------------------
+
+/** Builds a game where every move is the engine's (so no "best" detection noise matters). */
+function gameOf(evals: number[], firstMover: "w" | "b" = "w", bookPlies = 0) {
+  const n = evals.length - 1;
+  const moves = Array.from({ length: n }, (_, i) => `a${(i % 6) + 2}a${(i % 6) + 3}`);
+  return analyseGame({ evals, bestMoves: [...moves.map(() => null), null], playedMoves: moves, firstMover, bookPlies });
+}
+
+describe("moveAccuracy (lila constants)", () => {
+  it("is exactly 100 when the mover lost nothing and includes lila's +1 bonus otherwise", () => {
+    expect(moveAccuracy(0)).toBe(100);
+    expect(moveAccuracy(-3)).toBe(100);
+    const raw = 103.1668100711649 * Math.exp(-0.04354415386753951 * 10) - 3.166924740191411;
+    expect(moveAccuracy(10)).toBeCloseTo(raw + 1, 10);
+  });
+
+  it("maps mates to +-1000 cp for accuracy, like lila (97.5% / 2.5%)", () => {
+    expect(accuracyWinPercent(MATE_BASE - 3)).toBeCloseTo(accuracyWinPercent(1000), 10);
+    expect(accuracyWinPercent(MATE_BASE - 3)).toBeLessThan(100);
+  });
+});
+
+describe("volatilityWeights", () => {
+  it("returns one weight per move, window clamp(moves/10, 2, 8)", () => {
+    expect(volatilityWeights([50])).toEqual([]);
+    expect(volatilityWeights([50, 50])).toHaveLength(1);
+    expect(volatilityWeights(Array(26).fill(50))).toHaveLength(25);
+    expect(volatilityWeights(Array(101).fill(50))).toHaveLength(100);
+  });
+
+  it("floors quiet windows at 0.5 and caps sharp ones at 12", () => {
+    expect(volatilityWeights(Array(21).fill(50)).every((w) => w === 0.5)).toBe(true);
+    expect(volatilityWeights([0, 100, 0])).toEqual([12, 12]);
+    expect(volatilityWeights([50, 60])[0]).toBeCloseTo(5, 10); // population stddev of {50, 60}
+  });
+});
+
+describe("harmonicMean", () => {
+  it("counts values below 1 as 1 (a 0% move can't zero the game)", () => {
+    expect(harmonicMean([])).toBeNull();
+    expect(harmonicMean([0, 100])).toBeCloseTo(2 / (1 + 0.01), 10);
+    expect(harmonicMean([50, 50])).toBe(50);
+  });
+});
+
+describe("game accuracy", () => {
+  it("is null for both sides in a 0-move game", () => {
+    const r = analyseGame({ evals: [20], bestMoves: ["e2e4"], playedMoves: [], firstMover: "w" });
+    expect(r.white.accuracy).toBeNull();
+    expect(r.black.accuracy).toBeNull();
+    expect(gameAccuracy([20], "w", "w")).toBeNull();
+  });
+
+  it("equals the single move's accuracy in a 1-move game (both means agree)", () => {
+    const r = gameOf([0, -150]);
+    const drop = accuracyWinPercent(0) - accuracyWinPercent(-150);
+    expect(r.white.accuracy).toBe(Math.round(moveAccuracy(drop) * 10) / 10);
+    expect(r.black.accuracy).toBeNull();
+  });
+
+  it("is 100 for both sides when the eval never moves", () => {
+    const r = gameOf(Array(41).fill(30));
+    expect(r.white.accuracy).toBe(100);
+    expect(r.black.accuracy).toBe(100);
+  });
+
+  it("punishes a blunder in a sharp game harder than the plain mean does", () => {
+    // 40 plies: quiet play, then a sharp phase where White blunders a won position.
+    const evals = Array(41).fill(20) as number[];
+    for (let i = 30; i <= 40; i++) evals[i] = i % 2 === 0 ? 400 : 350;
+    evals[35] = -600; // White's 18th move (ply 35) throws it away...
+    for (let i = 36; i <= 40; i++) evals[i] = -600;
+    const r = gameOf(evals);
+    const whiteMoves = r.plies.filter((p) => p.mover === "w");
+    const plainMean = whiteMoves.reduce((a, p) => a + p.accuracy, 0) / whiteMoves.length;
+    expect(r.white.counts.blunder).toBe(1);
+    expect(r.white.accuracy!).toBeLessThan(plainMean - 10);
+    expect(r.white.accuracy!).toBeGreaterThan(0);
+    expect(r.white.accuracy!).toBeLessThanOrEqual(100);
+    // Black only lost 50 cp per move in the sharp phase: clearly better than White.
+    expect(r.black.accuracy!).toBeGreaterThan(r.white.accuracy!);
+  });
+
+  it("is between 0 and 100 even for a game of nothing but blunders", () => {
+    const evals = [0, -1000, 1000, -1000, 1000, -1000];
+    const r = gameOf(evals);
+    expect(r.white.accuracy!).toBeGreaterThanOrEqual(0);
+    expect(r.black.accuracy!).toBeGreaterThanOrEqual(0);
+    expect(r.white.accuracy!).toBeLessThan(15);
+  });
+
+  it("excludes book plies from scoring but keeps them in the volatility windows", () => {
+    // White's first move (book) drops 300 cp; nothing else changes.
+    const evals = [0, -300, -300, -300, -300];
+    const withBook = gameOf(evals, "w", 2);
+    const noBook = gameOf(evals, "w", 0);
+    expect(withBook.plies[0]!.cls).toBe("book");
+    expect(withBook.white.accuracy).toBe(100);
+    expect(withBook.white.moves).toBe(1);
+    expect(noBook.white.accuracy!).toBeLessThan(100);
+    expect(gameAccuracy(evals, "w", "w", 4)).toBeNull(); // every white move is book
   });
 });

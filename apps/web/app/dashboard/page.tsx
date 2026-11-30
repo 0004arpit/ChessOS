@@ -40,9 +40,18 @@ export default async function DashboardPage() {
         <dd data-testid="quota">{profile ? profile.games_quota.toLocaleString("en-US") : "—"}</dd>
       </dl>
       {error && <p className="text-sm text-red-400">Could not load your profile: {error.message}</p>}
-      <Link href="/games" className="inline-block rounded bg-sky-600 px-4 py-2 text-sm font-medium hover:bg-sky-500" data-testid="games-link">
-        Your games →
-      </Link>
+      <div className="flex gap-3">
+        <Link href="/games" className="inline-block rounded bg-sky-600 px-4 py-2 text-sm font-medium hover:bg-sky-500" data-testid="games-link">
+          Your games →
+        </Link>
+        <Link
+          href="/insights"
+          className="inline-block rounded border border-neutral-600 px-4 py-2 text-sm font-medium hover:bg-neutral-900"
+          data-testid="insights-link"
+        >
+          Insights →
+        </Link>
+      </div>
     </div>
   );
 }

@@ -119,7 +119,7 @@ async function seedUser(userId: string, label: string): Promise<Seed> {
   const event = must(
     await admin
       .from("tactic_events")
-      .insert({ user_id: userId, game_id: game.id, ply: 1, motif: "fork", role: "missed", eval_swing: 20, detector_version: 1 })
+      .insert({ user_id: userId, game_id: game.id, ply: 1, motif: "fork_or_double_attack", role: "missed", eval_swing: 20, detector_version: 1 })
       .select("id")
       .single(),
     "seed tactic_events",
@@ -127,7 +127,7 @@ async function seedUser(userId: string, label: string): Promise<Seed> {
   must(
     await admin
       .from("weakness_scores")
-      .insert({ user_id: userId, motif: "fork", opportunities: 3, misses: 1 })
+      .insert({ user_id: userId, motif: "fork_or_double_attack", opportunities: 3, misses: 1 })
       .select()
       .single(),
     "seed weakness_scores",
@@ -141,7 +141,7 @@ async function seedUser(userId: string, label: string): Promise<Seed> {
         ply: 1,
         fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
         solution: ["e7e5"],
-        motif: "fork",
+        motif: "fork_or_double_attack",
       })
       .select("id")
       .single(),
@@ -242,13 +242,13 @@ const SERVER_MANAGED: ServerManagedTarget[] = [
     table: "tactic_events",
     match: (s) => ({ id: s.tacticEventId }),
     patch: { eval_swing: 99 },
-    ownRow: (s, uid) => ({ user_id: uid, game_id: s.gameId, ply: 2, motif: "pin", role: "found", eval_swing: 10, detector_version: 1 }),
+    ownRow: (s, uid) => ({ user_id: uid, game_id: s.gameId, ply: 2, motif: "pin_or_skewer", role: "found", eval_swing: 10, detector_version: 1 }),
   },
   {
     table: "weakness_scores",
-    match: (_s, uid) => ({ user_id: uid, motif: "fork" }),
+    match: (_s, uid) => ({ user_id: uid, motif: "fork_or_double_attack" }),
     patch: { misses: 0 },
-    ownRow: (_s, uid) => ({ user_id: uid, motif: "pin" }),
+    ownRow: (_s, uid) => ({ user_id: uid, motif: "pin_or_skewer" }),
   },
   {
     table: "puzzles",

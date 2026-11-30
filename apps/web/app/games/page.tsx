@@ -66,9 +66,14 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
             {(total ?? 0).toLocaleString("en-US")} of {(profile?.games_quota ?? 0).toLocaleString("en-US")} games stored
           </p>
         </div>
-        <Link href="/dashboard" className="text-sm text-sky-400 hover:underline">
-          Dashboard
-        </Link>
+        <nav className="flex gap-4 text-sm">
+          <Link href="/insights" className="text-sky-400 hover:underline" data-testid="insights-link">
+            Insights
+          </Link>
+          <Link href="/dashboard" className="text-sky-400 hover:underline">
+            Dashboard
+          </Link>
+        </nav>
       </header>
 
       <ImportPanel accounts={(accounts ?? []).map((a) => ({ username: a.username, lastSyncedAt: a.last_synced_at }))} />

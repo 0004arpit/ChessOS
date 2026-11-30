@@ -1,7 +1,10 @@
+import { detectTactics } from "@chessos/core";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
 import { fenKey } from "@/lib/analysis/fen";
+import { recomputeWeaknesses, replaceTacticEvents } from "@/lib/analysis/insights-store";
 import { replayPgn } from "@/lib/analysis/positions";
 import { analysisSubmissionSchema, validateSubmission } from "@/lib/analysis/submission";
+import { summaryFromReport } from "@/lib/analysis/summary";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -25,7 +28,7 @@ export async function POST(request: Request) {
   // RLS: only returns the game if this user owns it.
   const { data: game, error: gErr } = await auth.supabase
     .from("games")
-    .select("id, pgn, ply_count")
+    .select("id, pgn, ply_count, user_color")
     .eq("id", sub.gameId)
     .maybeSingle();
   if (gErr) return apiError(500, "server_error", "Could not load the game.");
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
 
   const v = validateSubmission(positions, sub);
   if (!v.ok) return apiError(400, "bad_request", `Analysis rejected: ${v.message}.`);
-  const { evals, bestMoves, classes, report, critical } = v.value;
+  const { evals, bestMoves, classes, report, critical, bookPlies, opening } = v.value;
 
   const row = {
     game_id: game.id,
@@ -64,6 +67,7 @@ export async function POST(request: Request) {
     accuracy_white: report.white.accuracy,
     accuracy_black: report.black.accuracy,
     critical: JSON.parse(JSON.stringify(critical)),
+    summary: JSON.parse(JSON.stringify(summaryFromReport(report, bookPlies, opening))),
     created_at: new Date().toISOString(),
   };
   const { error: saveErr } = await admin.from("game_analysis").upsert(row, { onConflict: "game_id" });
@@ -95,7 +99,28 @@ export async function POST(request: Request) {
     .upsert([...cacheRows.values()], { onConflict: "owner_id,fen_key,engine_id,depth" });
   if (cacheErr) console.warn("[analysis/save] position_cache upsert failed:", cacheErr.message);
 
+  // Tactic events for the user's own moves, then the user's whole weakness profile.
+  // The analysis itself is already saved: a failure here is logged and reported, not fatal,
+  // and the next save of any game recomputes the profile from scratch.
+  let insights: "updated" | "failed" = "updated";
+  try {
+    const events = detectTactics({
+      fens: positions.map((p) => p.fen),
+      playedMoves: positions.slice(1).map((p) => p.uci!),
+      evals,
+      bestMoves,
+      plies: report.plies,
+      side: game.user_color === "white" ? "w" : "b",
+    });
+    await replaceTacticEvents(admin, userId, game.id, events);
+    await recomputeWeaknesses(admin, userId);
+  } catch (err) {
+    insights = "failed";
+    console.error("[analysis/save] insights update failed:", err instanceof Error ? err.message : err);
+  }
+
   return ok({
+    insights,
     analysis: {
       engineId: row.engine_id,
       depth: row.depth,

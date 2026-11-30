@@ -1,4 +1,17 @@
+import { moveClassCode } from "@chessos/core";
 import type { CriticalMoment } from "./submission";
+
+const BOOK = moveClassCode("book");
+
+/**
+ * Leading "book" plies of saved classes. The server decided them (validateSubmission); the
+ * viewer reads them back instead of re-detecting, so client and server never disagree.
+ */
+export function bookPliesOf(classes: readonly number[]): number {
+  let n = 0;
+  while (n < classes.length && classes[n] === BOOK) n++;
+  return n;
+}
 
 /** Analysis as the viewer uses it (from game_analysis or a fresh /api/analysis/save response). */
 export interface AnalysisView {

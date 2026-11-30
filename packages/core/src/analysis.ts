@@ -87,10 +87,89 @@ export function winPercentFromEval(e: number): number {
   return winPercent(cp);
 }
 
-/** Lichess per-move accuracy from the mover's win% drop (0-100 points). */
+/**
+ * White's win% as Lichess computes it for ACCURACY: mates become +-CPL_CLAMP cp (97.5% / 2.5%),
+ * exactly like lila's `Eval.forceAsCp` + `WinPercent.fromCentiPawns` (cp ceiled at 1000).
+ * (Classification and the eval graph use winPercentFromEval, where a mate is 100 / 0.)
+ */
+export function accuracyWinPercent(e: number): number {
+  return winPercent(clampedCp(e));
+}
+
+/**
+ * Lichess per-move accuracy (lila AccuracyPercent.fromWinPercents) from the mover's win% drop:
+ * 100 when the mover lost nothing, otherwise the exponential fit plus lila's +1 "uncertainty bonus".
+ */
 export function moveAccuracy(winDrop: number): number {
-  const a = 103.1668 * Math.exp(-0.04354 * Math.max(0, winDrop)) - 3.1669;
-  return Math.max(0, Math.min(100, a));
+  if (!(winDrop > 0)) return 100;
+  const raw = 103.1668100711649 * Math.exp(-0.04354415386753951 * winDrop) - 3.166924740191411;
+  return Math.max(0, Math.min(100, raw + 1));
+}
+
+/** Volatility weight bounds (lila: stddev of the window, clamped to [0.5, 12]). */
+export const VOLATILITY_MIN = 0.5;
+export const VOLATILITY_MAX = 12;
+
+function stdDev(xs: readonly number[]): number {
+  if (xs.length === 0) return 0;
+  const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / xs.length);
+}
+
+/**
+ * One volatility weight per move (lila AccuracyPercent.gameAccuracy): the population standard
+ * deviation of the win% values in a sliding window of `clamp(moves / 10, 2, 8)` positions, clamped
+ * to [0.5, 12]. The first `windowSize - 2` moves reuse the first window, so there is exactly one
+ * weight per move. Quiet stretches get a small weight; sharp, swinging positions a large one.
+ */
+export function volatilityWeights(winPercents: readonly number[]): number[] {
+  const moves = winPercents.length - 1;
+  if (moves <= 0) return [];
+  const size = Math.max(2, Math.min(8, Math.floor(moves / 10)));
+  const windows: (readonly number[])[] = [];
+  const first = winPercents.slice(0, size);
+  for (let i = 0; i < Math.min(size, winPercents.length) - 2; i++) windows.push(first);
+  if (winPercents.length <= size) windows.push(winPercents);
+  else for (let i = 0; i + size <= winPercents.length; i++) windows.push(winPercents.slice(i, i + size));
+  return windows.slice(0, moves).map((w) => Math.max(VOLATILITY_MIN, Math.min(VOLATILITY_MAX, stdDev(w))));
+}
+
+/** lila Maths.harmonicMean: values below 1 count as 1, so one 0% move can't zero the game. */
+export function harmonicMean(xs: readonly number[]): number | null {
+  if (xs.length === 0) return null;
+  return xs.length / xs.reduce((acc, x) => acc + 1 / Math.max(1, x), 0);
+}
+
+export function weightedMean(pairs: readonly { value: number; weight: number }[]): number | null {
+  const w = pairs.reduce((a, p) => a + p.weight, 0);
+  if (pairs.length === 0 || w <= 0) return null;
+  return pairs.reduce((a, p) => a + p.value * p.weight, 0) / w;
+}
+
+/**
+ * Lichess game accuracy for one side: the average of the volatility-weighted mean and the harmonic
+ * mean of that side's per-move accuracies, clamped to [0, 100]. Book plies (the first `bookPlies`
+ * moves) still feed the volatility windows but are not scored. Null when the side has no scored move.
+ */
+export function gameAccuracy(
+  evals: readonly number[],
+  firstMover: Side,
+  side: Side,
+  bookPlies = 0,
+): number | null {
+  const wins = evals.map(accuracyWinPercent);
+  const weights = volatilityWeights(wins);
+  const scored: { value: number; weight: number }[] = [];
+  for (let i = 0; i < weights.length; i++) {
+    const mover: Side = (i % 2 === 0) === (firstMover === "w") ? "w" : "b";
+    if (mover !== side || i < bookPlies) continue;
+    const sign = mover === "w" ? 1 : -1;
+    scored.push({ value: moveAccuracy((wins[i]! - wins[i + 1]!) * sign), weight: weights[i]! });
+  }
+  const wm = weightedMean(scored);
+  const hm = harmonicMean(scored.map((s) => s.value));
+  if (wm === null || hm === null) return null;
+  return Math.max(0, Math.min(100, (wm + hm) / 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -138,8 +217,9 @@ export interface PlyStats {
   cls: MoveClass;
   /** Centipawn loss for the mover, evals clamped to +-CPL_CLAMP. */
   cpl: number;
-  /** Mover's win% drop (>= 0). */
+  /** Mover's win% drop (>= 0), mates = 100 / 0 (used for classes and swings). */
   winDrop: number;
+  /** Lichess per-move accuracy (mates clamped to +-1000 cp, as lila does). */
   accuracy: number;
 }
 
@@ -182,7 +262,8 @@ export function analyseGame(input: GameInput): GameReport {
     const winDrop = Math.max(0, (winPercentFromEval(before) - winPercentFromEval(after)) * sign);
     const playedBest = bestMoves[i] !== null && bestMoves[i] === playedMoves[i];
     const cls: MoveClass = i < book ? "book" : classifyMove(winDrop, playedBest);
-    plies.push({ mover, cls, cpl, winDrop, accuracy: moveAccuracy(winDrop) });
+    const accDrop = (accuracyWinPercent(before) - accuracyWinPercent(after)) * sign;
+    plies.push({ mover, cls, cpl, winDrop, accuracy: moveAccuracy(accDrop) });
     swings.push({ ply: i + 1, swing: Math.abs(winPercentFromEval(before) - winPercentFromEval(after)) });
   }
 
@@ -190,17 +271,16 @@ export function analyseGame(input: GameInput): GameReport {
     const counts = emptyCounts();
     let n = 0;
     let cplSum = 0;
-    let accSum = 0;
     for (const p of plies) {
       if (p.mover !== side) continue;
       counts[p.cls]++;
       if (p.cls === "book") continue;
       n++;
       cplSum += p.cpl;
-      accSum += p.accuracy;
     }
+    const acc = gameAccuracy(evals, firstMover, side, book);
     return {
-      accuracy: n ? round1(accSum / n) : null,
+      accuracy: acc === null ? null : round1(acc),
       acpl: n ? Math.round(cplSum / n) : null,
       moves: n,
       counts,
