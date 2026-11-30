@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MOTIF_LABELS, type TacticMotif } from "@chessos/core";
+import { BetaBadge } from "@/components/BetaBadge";
 import { ResultBadge, StatusBadge } from "@/components/badges";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/pages";
@@ -142,7 +143,10 @@ export default async function DashboardPage() {
                   <li key={w.motif} className="rounded-lg border border-neutral-800 p-3" data-testid={`dash-weakness-${w.motif}`}>
                     <div className="flex items-baseline gap-2">
                       <span className="text-neutral-500">{i + 1}.</span>
-                      <span className="font-medium">{MOTIF_LABELS[w.motif as TacticMotif] ?? w.motif}</span>
+                      <span className="font-medium">
+                        {MOTIF_LABELS[w.motif as TacticMotif] ?? w.motif}
+                        <BetaBadge motif={w.motif} />
+                      </span>
                       <Link href={`/puzzles?motif=${w.motif}`} className="ml-auto text-xs text-sky-400 hover:underline">
                         Practice →
                       </Link>

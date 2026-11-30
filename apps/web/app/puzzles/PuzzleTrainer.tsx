@@ -34,9 +34,13 @@ const HIGHLIGHT: Record<HighlightSquare["role"], string> = {
 
 const OUTCOME_LABEL: Record<ReviewOutcome, string> = { solved: "Solved", hint: "Solved with help", failed: "Failed" };
 
-function badgeOf(p: TrainerPuzzle): { text: string; cls: string } {
+function badgeOf(p: TrainerPuzzle, mode: PuzzleTab): { text: string; cls: string } {
   if (p.isNew) return { text: "New", cls: "bg-sky-500/20 text-sky-300" };
   if (p.lastOutcome === "failed") return { text: "Failed", cls: "bg-red-500/20 text-red-300" };
+  // On "All", a due puzzle must read as due (it will be recorded), even if it was last solved with a hint.
+  if (mode === "all" && p.isDue) {
+    return { text: p.lastOutcome === "hint" ? "Due · Hint" : "Due", cls: "bg-sky-500/20 text-sky-300" };
+  }
   if (p.lastOutcome === "hint") return { text: "Hint", cls: "bg-amber-500/20 text-amber-300" };
   if (p.isDue) return { text: "Due", cls: "bg-sky-500/20 text-sky-300" };
   return { text: "Solved", cls: "bg-emerald-500/20 text-emerald-300" };
@@ -60,19 +64,28 @@ export function PuzzleTrainer({
   const puzzle = puzzles[index];
   const browsing = mode === "solved" || mode === "all";
 
-  if (!puzzle) {
-    return (
-      <div className="rounded-lg border border-neutral-800 p-6 text-sm" data-testid="trainer-done">
-        <p className="text-base font-semibold">Session complete.</p>
-        <p className="mt-1 text-neutral-400">
-          {stats.solved} solved · {stats.failed} failed. Reload to see what is due next.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
+      {!puzzle ? (
+        <div className="rounded-lg border border-neutral-800 p-6 text-sm" data-testid="trainer-done">
+          {browsing ? (
+            <>
+              <p className="text-base font-semibold">End of the list.</p>
+              <p className="mt-1 text-neutral-400">
+                You&apos;ve gone through all {puzzles.length} puzzle{puzzles.length === 1 ? "" : "s"} here. Pick any one
+                below to replay it. Replaying a puzzle that isn&apos;t due never changes your review schedule.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-base font-semibold">Session complete.</p>
+              <p className="mt-1 text-neutral-400">
+                {stats.solved} solved · {stats.failed} failed. Reload to see what is due next.
+              </p>
+            </>
+          )}
+        </div>
+      ) : (
       <PuzzleBoard
         key={`${puzzle.id}:${replayKey}`}
         puzzle={puzzle}
@@ -85,10 +98,11 @@ export function PuzzleTrainer({
         onNext={() => setIndex((i) => i + 1)}
         onReplay={() => setReplayKey((k) => k + 1)}
       />
+      )}
       {browsing && (
         <ol className="max-h-80 divide-y divide-neutral-800 overflow-y-auto rounded-lg border border-neutral-800 text-sm" data-testid="puzzle-picker">
           {puzzles.map((p, i) => {
-            const b = badgeOf(p);
+            const b = badgeOf(p, mode);
             const label = p.motif ? (motifLabels[p.motif] ?? p.motif) : "Mistake";
             const date = (p.lastReviewAt ?? p.playedAt)?.slice(0, 10);
             return (

@@ -876,3 +876,56 @@ describe("replace_game_tactic_events RPC", () => {
     expect(r.error?.code).toBe("22023");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Launch readiness: cleanup_rate_limits RPC
+// ---------------------------------------------------------------------------
+describe("cleanup_rate_limits RPC", () => {
+  const hoursAgo = (h: number) => {
+    const d = new Date(Date.now() - h * 3600_000);
+    d.setUTCSeconds(0, 0);
+    return d.toISOString();
+  };
+  const bucket = (name: string) => `${name}_${runId.replace(/[^a-z]/g, "")}`.slice(0, 40);
+
+  it("is not callable by anon or authenticated users", async () => {
+    for (const client of [anon, A.client]) {
+      const r = await client.rpc("cleanup_rate_limits", {});
+      expect(r.error?.code).toBe(PERMISSION_DENIED);
+    }
+  });
+
+  it("deletes windows older than the cutoff for the service role and keeps recent ones", async () => {
+    const rows = [
+      { user_id: A.id, bucket: bucket("cleanold"), window_start: hoursAgo(72), count: 3 },
+      { user_id: A.id, bucket: bucket("cleanold"), window_start: hoursAgo(30), count: 1 },
+      { user_id: A.id, bucket: bucket("cleannew"), window_start: hoursAgo(2), count: 5 },
+      { user_id: A.id, bucket: bucket("cleannow"), window_start: hoursAgo(0), count: 1 },
+    ];
+    must(await admin.from("rate_limits").insert(rows).select("user_id"), "seed rate_limits");
+
+    const r = await admin.rpc("cleanup_rate_limits", {});
+    expect(r.error).toBeNull();
+    expect(r.data).toBeGreaterThanOrEqual(2);
+
+    const { data } = await admin
+      .from("rate_limits")
+      .select("bucket, user_id")
+      .in("bucket", [bucket("cleanold"), bucket("cleannew"), bucket("cleannow")]);
+    expect((data ?? []).map((d) => d.bucket).sort()).toEqual([bucket("cleannew"), bucket("cleannow")].sort());
+  });
+
+  it("never uses a cutoff shorter than 24 h, so a running daily window survives", async () => {
+    must(
+      await admin
+        .from("rate_limits")
+        .insert({ user_id: A.id, bucket: bucket("cleandaily"), window_start: hoursAgo(6), count: 2 })
+        .select("user_id"),
+      "seed daily window",
+    );
+    const r = await admin.rpc("cleanup_rate_limits", { p_older_than: "1 hour" });
+    expect(r.error).toBeNull();
+    const { data } = await admin.from("rate_limits").select("count").eq("bucket", bucket("cleandaily"));
+    expect(data).toEqual([{ count: 2 }]);
+  });
+});

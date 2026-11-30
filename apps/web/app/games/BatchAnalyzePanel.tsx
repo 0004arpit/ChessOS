@@ -17,6 +17,8 @@ interface PendingGame {
 type Phase = "idle" | "fetching" | "loading" | "running" | "done";
 
 const BATCH_SIZES = [5, 10, 20] as const;
+/** How long after Start the Cancel button ignores clicks. */
+const CANCEL_ARM_MS = 750;
 
 /**
  * Analyzes the user's next N pending games one after another in this tab, with one Stockfish
@@ -33,6 +35,11 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
     null,
   );
   const engineRef = useRef<StockfishEngine | null>(null);
+  const busyRef = useRef(false);
+  /** Cancel only becomes clickable a moment after Start (see cancel()). */
+  const [cancelArmed, setCancelArmed] = useState(false);
+  const armTimer = useRef<number | null>(null);
+  const running = phase === "fetching" || phase === "loading" || phase === "running";
   const cancelledRef = useRef(false);
 
   const stopEngine = () => {
@@ -44,6 +51,7 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
   useEffect(
     () => () => {
       cancelledRef.current = true;
+      if (armTimer.current !== null) window.clearTimeout(armTimer.current);
       stopEngine();
     },
     [],
@@ -61,7 +69,13 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
   }
 
   async function start() {
+    // A double click must not start a second queue (the ref also covers clicks before a re-render).
+    if (running || busyRef.current) return;
+    busyRef.current = true;
     cancelledRef.current = false;
+    setCancelArmed(false);
+    if (armTimer.current !== null) window.clearTimeout(armTimer.current);
+    armTimer.current = window.setTimeout(() => setCancelArmed(true), CANCEL_ARM_MS);
     setSummary(null);
     setPhase("fetching");
     let analyzed = 0;
@@ -111,19 +125,23 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
     } catch (err) {
       setSummary({ analyzed, failed, cancelled: false, errors: [err instanceof Error ? err.message : "Batch failed."] });
     } finally {
+      busyRef.current = false;
       stopEngine();
       setCurrent(null);
       setPhase("done");
-      if (analyzed > 0) router.refresh();
+      // Not after a cancel/unmount: the component may be gone, and the user asked to stop.
+      if (analyzed > 0 && !cancelledRef.current) router.refresh();
     }
   }
 
   function cancel() {
+    // Cancel replaces Start in the same spot: the second click of a double click on Start must not
+    // cancel the queue it just started.
+    if (!cancelArmed) return;
     cancelledRef.current = true;
     engineRef.current?.cancel();
   }
 
-  const running = phase === "fetching" || phase === "loading" || phase === "running";
   const sel = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm disabled:opacity-50";
 
   return (
@@ -160,7 +178,12 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
           ))}
         </select>
         {running ? (
-          <button type="button" onClick={cancel} className="rounded border border-neutral-600 px-4 py-1.5 text-sm hover:bg-neutral-800">
+          <button
+            type="button"
+            onClick={cancel}
+            disabled={!cancelArmed}
+            className="rounded border border-neutral-600 px-4 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50"
+          >
             Cancel
           </button>
         ) : (
@@ -199,8 +222,8 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
             {summary.cancelled ? "Cancelled. " : ""}Analyzed {summary.analyzed}
             {summary.failed > 0 ? `, failed ${summary.failed}` : ""}.
           </p>
-          {summary.errors.slice(0, 3).map((e) => (
-            <p key={e} className="text-xs text-neutral-500">
+          {summary.errors.slice(0, 3).map((e, i) => (
+            <p key={i} className="text-xs text-neutral-500">
               {e}
             </p>
           ))}

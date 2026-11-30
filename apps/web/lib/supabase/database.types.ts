@@ -284,6 +284,9 @@ isOneToOne: false
             "acquire_import_lease":
 { Args: { "p_ttl_seconds"?: number,"p_user_id": string }; Returns: number
                            },
+"cleanup_rate_limits":
+{ Args: { "p_older_than"?: string }; Returns: number
+                           },
 "hit_rate_limit":
 { Args: { "p_bucket": string,"p_max": number,"p_user_id": string,"p_window_seconds": number }; Returns: boolean
                            },

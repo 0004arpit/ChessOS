@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buildInsights, MIN_OPENING_GAMES } from "@/lib/insights/build";
+import { BetaBadge } from "@/components/BetaBadge";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/pages";
 
@@ -126,7 +127,10 @@ export default async function InsightsPage() {
               <li key={w.motif} className="rounded-lg border border-neutral-800 p-4" data-testid={`weakness-${w.motif}`}>
                 <div className="flex items-baseline gap-3">
                   <span className="text-neutral-500 tabular-nums">{i + 1}.</span>
-                  <span className="font-semibold">{w.label}</span>
+                  <span className="font-semibold">
+                    {w.label}
+                    <BetaBadge motif={w.motif} />
+                  </span>
                   <span className="text-sm text-neutral-400">
                     in {w.games} of {w.opportunities} games · {w.events} time{w.events === 1 ? "" : "s"}
                     {w.severity !== null && ` · avg swing ${w.severity.toFixed(0)}%`}
