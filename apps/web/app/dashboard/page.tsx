@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "./actions";
@@ -39,6 +40,9 @@ export default async function DashboardPage() {
         <dd data-testid="quota">{profile ? profile.games_quota.toLocaleString("en-US") : "—"}</dd>
       </dl>
       {error && <p className="text-sm text-red-400">Could not load your profile: {error.message}</p>}
+      <Link href="/games" className="inline-block rounded bg-sky-600 px-4 py-2 text-sm font-medium hover:bg-sky-500" data-testid="games-link">
+        Your games →
+      </Link>
     </div>
   );
 }

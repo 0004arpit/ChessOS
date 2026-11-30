@@ -79,14 +79,14 @@ isOneToOne: false
                   ]
                 },"games": {
                   Row: {
-                    "account_id": string | null,"analysis_status": Database["public"]['Enums']["analysis_status"],"black_rating": number | null,"created_at": string,"eco": string | null,"id": string,"pgn": string,"platform_game_url": string | null,"played_at": string,"ply_count": number,"result": Database["public"]['Enums']["game_result"],"time_class": Database["public"]['Enums']["time_class"],"user_color": Database["public"]['Enums']["piece_color"],"user_id": string,"white_rating": number | null
+                    "account_id": string | null,"analysis_status": Database["public"]['Enums']["analysis_status"],"black_rating": number | null,"black_username": string | null,"created_at": string,"eco": string | null,"id": string,"opening": string | null,"pgn": string,"platform_game_url": string | null,"played_at": string,"ply_count": number,"result": Database["public"]['Enums']["game_result"],"time_class": Database["public"]['Enums']["time_class"],"time_control": string | null,"user_color": Database["public"]['Enums']["piece_color"],"user_id": string,"white_rating": number | null,"white_username": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id"?: string | null,"analysis_status"?: Database["public"]['Enums']["analysis_status"],"black_rating"?: number | null,"created_at"?: string,"eco"?: string | null,"id"?: string,"pgn": string,"platform_game_url"?: string | null,"played_at": string,"ply_count": number,"result": Database["public"]['Enums']["game_result"],"time_class": Database["public"]['Enums']["time_class"],"user_color": Database["public"]['Enums']["piece_color"],"user_id": string,"white_rating"?: number | null
+                    "account_id"?: string | null,"analysis_status"?: Database["public"]['Enums']["analysis_status"],"black_rating"?: number | null,"black_username"?: string | null,"created_at"?: string,"eco"?: string | null,"id"?: string,"opening"?: string | null,"pgn": string,"platform_game_url"?: string | null,"played_at": string,"ply_count": number,"result": Database["public"]['Enums']["game_result"],"time_class": Database["public"]['Enums']["time_class"],"time_control"?: string | null,"user_color": Database["public"]['Enums']["piece_color"],"user_id": string,"white_rating"?: number | null,"white_username"?: string | null
                   }
                   Update: {
-                    "account_id"?: string | null,"analysis_status"?: Database["public"]['Enums']["analysis_status"],"black_rating"?: number | null,"created_at"?: string,"eco"?: string | null,"id"?: string,"pgn"?: string,"platform_game_url"?: string | null,"played_at"?: string,"ply_count"?: number,"result"?: Database["public"]['Enums']["game_result"],"time_class"?: Database["public"]['Enums']["time_class"],"user_color"?: Database["public"]['Enums']["piece_color"],"user_id"?: string,"white_rating"?: number | null
+                    "account_id"?: string | null,"analysis_status"?: Database["public"]['Enums']["analysis_status"],"black_rating"?: number | null,"black_username"?: string | null,"created_at"?: string,"eco"?: string | null,"id"?: string,"opening"?: string | null,"pgn"?: string,"platform_game_url"?: string | null,"played_at"?: string,"ply_count"?: number,"result"?: Database["public"]['Enums']["game_result"],"time_class"?: Database["public"]['Enums']["time_class"],"time_control"?: string | null,"user_color"?: Database["public"]['Enums']["piece_color"],"user_id"?: string,"white_rating"?: number | null,"white_username"?: string | null
                   }
                   Relationships: [
                     {
@@ -281,7 +281,15 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "acquire_import_lease":
+{ Args: { "p_ttl_seconds"?: number,"p_user_id": string }; Returns: number
+                           },
+"hit_rate_limit":
+{ Args: { "p_bucket": string,"p_max": number,"p_user_id": string,"p_window_seconds": number }; Returns: boolean
+                           },
+"release_import_lease":
+{ Args: { "p_slot": number,"p_user_id": string }; Returns: boolean
+                           }
           }
           Enums: {
             "analysis_status": "pending"|"queued"|"running"|"done"|"failed","archive_status": "pending"|"partial"|"complete"|"error","chess_platform": "chesscom"|"lichess","confidence_level": "low"|"medium"|"high","game_result": "win"|"loss"|"draw","piece_color": "white"|"black","tactic_motif": "hanging_piece"|"fork"|"pin"|"back_rank","tactic_role": "found"|"missed"|"allowed","time_class": "bullet"|"blitz"|"rapid"|"daily"|"classical","user_role": "user"|"admin"|"demo"

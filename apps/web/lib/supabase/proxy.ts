@@ -4,7 +4,7 @@ import type { Database } from "./database.types";
 import { getSupabasePublicEnv } from "./env";
 
 /** Paths that require a signed-in user. */
-const PROTECTED_PREFIXES = ["/dashboard"];
+const PROTECTED_PREFIXES = ["/dashboard", "/games"];
 
 const isProtected = (pathname: string) =>
   PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

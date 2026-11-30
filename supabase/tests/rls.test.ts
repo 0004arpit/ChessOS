@@ -659,3 +659,120 @@ describe("import_leases and account deletion", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Day 3: import pipeline (quota / account-limit triggers, service-role-only RPCs)
+// ---------------------------------------------------------------------------
+const QUOTA_EXCEEDED = "53400";
+
+function gameRow(uid: string, accountId: string | null, n: number) {
+  return {
+    user_id: uid,
+    account_id: accountId,
+    platform_game_url: `pgn:quota-${runId}-${n}`,
+    pgn: "1. e4 e5 *",
+    played_at: "2026-10-15T12:00:00Z",
+    time_class: "blitz" as const,
+    user_color: "white" as const,
+    result: "draw" as const,
+    ply_count: 2,
+  };
+}
+
+describe("games quota trigger", () => {
+  it("rejects inserts past profiles.games_quota (single and bulk), ignoring ON CONFLICT no-ops", async () => {
+    const q = await makeUser("quota");
+    must(await admin.from("profiles").update({ games_quota: 2 }).eq("id", q.id).select().single(), "set quota");
+
+    // bulk insert of 3 when quota is 2: the whole statement fails
+    const bulk = await admin.from("games").insert([gameRow(q.id, null, 1), gameRow(q.id, null, 2), gameRow(q.id, null, 3)]);
+    expect(bulk.error?.code).toBe(QUOTA_EXCEEDED);
+
+    expect((await admin.from("games").insert([gameRow(q.id, null, 1), gameRow(q.id, null, 2)])).error).toBeNull();
+    const third = await admin.from("games").insert(gameRow(q.id, null, 3));
+    expect(third.error?.code).toBe(QUOTA_EXCEEDED);
+
+    // re-upserting games the user already has inserts nothing, so it is not a quota violation
+    const again = await admin
+      .from("games")
+      .upsert([gameRow(q.id, null, 1)], { onConflict: "user_id,platform_game_url", ignoreDuplicates: true })
+      .select("id");
+    expect(again.error).toBeNull();
+    expect(again.data).toEqual([]);
+
+    const { count } = await admin.from("games").select("*", { count: "exact", head: true }).eq("user_id", q.id);
+    expect(count).toBe(2);
+  });
+
+  it("dedups games per user on platform_game_url, across accounts and PGN uploads", async () => {
+    const d = await makeUser("dedup");
+    expect((await admin.from("games").insert(gameRow(d.id, null, 1))).error).toBeNull();
+    const dup = await admin.from("games").insert(gameRow(d.id, null, 1));
+    expect(dup.error?.code).toBe("23505");
+    // another user may hold the same URL
+    expect((await admin.from("games").insert(gameRow(A.id, null, 1))).error).toBeNull();
+    await admin.from("games").delete().eq("user_id", A.id).eq("platform_game_url", `pgn:quota-${runId}-1`);
+  });
+});
+
+describe("chess_accounts limit trigger", () => {
+  it("allows at most 2 linked accounts per user", async () => {
+    const u = await makeUser("acctlimit");
+    for (const n of [1, 2]) {
+      expect((await admin.from("chess_accounts").insert({ user_id: u.id, username: `lim${n}_${runId}` })).error).toBeNull();
+    }
+    const third = await admin.from("chess_accounts").insert({ user_id: u.id, username: `lim3_${runId}` });
+    expect(third.error?.code).toBe(QUOTA_EXCEEDED);
+  });
+});
+
+describe("lease and rate-limit RPCs", () => {
+  const resetLeases = () =>
+    admin.from("import_leases").update({ holder_user_id: null, acquired_at: null, expires_at: null }).in("slot", [1, 2]);
+
+  it("are not callable by anon or authenticated users", async () => {
+    for (const client of [anon, A.client]) {
+      const acq = await client.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
+      expect(acq.error?.code).toBe(PERMISSION_DENIED);
+      const rel = await client.rpc("release_import_lease", { p_slot: 1, p_user_id: A.id });
+      expect(rel.error?.code).toBe(PERMISSION_DENIED);
+      const rl = await client.rpc("hit_rate_limit", { p_user_id: A.id, p_bucket: "import", p_window_seconds: 60, p_max: 100 });
+      expect(rl.error?.code).toBe(PERMISSION_DENIED);
+    }
+  });
+
+  it("hand out at most 2 slots, reclaim expired ones, and release only the holder's", async () => {
+    await resetLeases();
+    try {
+      const s1 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
+      const s2 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
+      const s3 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
+      expect([s1.data, s2.data, s3.data]).toEqual([1, 2, null]);
+
+      // someone else can't release A's lease
+      const wrong = await admin.rpc("release_import_lease", { p_slot: 1, p_user_id: randomUUID() });
+      expect(wrong.data).toBe(false);
+      const right = await admin.rpc("release_import_lease", { p_slot: 1, p_user_id: A.id });
+      expect(right.data).toBe(true);
+
+      // an expired lease (crashed function) is reclaimable
+      await admin.from("import_leases").update({ expires_at: "2000-01-01T00:00:00Z" }).eq("slot", 2);
+      const s4 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
+      const s5 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
+      expect([s4.data, s5.data].sort()).toEqual([1, 2]);
+    } finally {
+      await resetLeases();
+    }
+  });
+
+  it("rate limiter allows max hits per window, then refuses", async () => {
+    const bucket = `test_${runId.replace(/[^a-z]/g, "a")}`.slice(0, 40);
+    const hits: (boolean | null)[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await admin.rpc("hit_rate_limit", { p_user_id: A.id, p_bucket: bucket, p_window_seconds: 3600, p_max: 2 });
+      expect(r.error).toBeNull();
+      hits.push(r.data);
+    }
+    expect(hits).toEqual([true, true, false]);
+  });
+});

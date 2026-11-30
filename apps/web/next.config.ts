@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
         source: "/stockfish/:file*.wasm",
         headers: [{ key: "Content-Type", value: "application/wasm" }],
       },
+      {
+        // ~1.7 MB engine; the file name carries the Stockfish version, so a day of caching is safe.
+        source: "/stockfish/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
     ];
   },
 };

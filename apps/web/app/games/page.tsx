@@ -1,0 +1,208 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { ColorDot, ResultBadge, StatusBadge } from "@/components/badges";
+import { createClient } from "@/lib/supabase/server";
+import { ImportPanel } from "./ImportPanel";
+
+export const metadata: Metadata = { title: "Games · ChessOS" };
+
+const PAGE_SIZE = 25;
+
+const filtersSchema = z.object({
+  color: z.enum(["white", "black"]).optional().catch(undefined),
+  result: z.enum(["win", "loss", "draw"]).optional().catch(undefined),
+  tc: z.enum(["bullet", "blitz", "rapid", "daily", "classical"]).optional().catch(undefined),
+  status: z.enum(["pending", "done"]).optional().catch(undefined),
+  // Opponent search: only username characters, so it is safe inside a PostgREST or() filter.
+  q: z
+    .string()
+    .transform((s) => s.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 25))
+    .optional()
+    .catch(undefined),
+  page: z.coerce.number().int().min(1).max(1000).catch(1).default(1),
+});
+type Filters = z.infer<typeof filtersSchema>;
+
+export default async function GamesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=/games");
+
+  const raw = Object.fromEntries(Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+  const f = filtersSchema.parse(raw);
+
+  let query = supabase
+    .from("games")
+    .select(
+      "id, played_at, user_color, result, time_class, time_control, white_username, black_username, white_rating, black_rating, eco, opening, analysis_status, account_id",
+      { count: "exact" },
+    )
+    .order("played_at", { ascending: false })
+    .range((f.page - 1) * PAGE_SIZE, f.page * PAGE_SIZE - 1);
+  if (f.color) query = query.eq("user_color", f.color);
+  if (f.result) query = query.eq("result", f.result);
+  if (f.tc) query = query.eq("time_class", f.tc);
+  if (f.status) query = query.eq("analysis_status", f.status);
+  if (f.q) query = query.or(`white_username.ilike.*${f.q}*,black_username.ilike.*${f.q}*`);
+
+  const [{ data: games, count, error }, { data: accounts }, { data: profile }, { count: total }] = await Promise.all([
+    query,
+    supabase.from("chess_accounts").select("id, username, last_synced_at").order("created_at"),
+    supabase.from("profiles").select("games_quota").eq("id", user.id).single(),
+    supabase.from("games").select("id", { count: "exact", head: true }),
+  ]);
+  const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
+
+  return (
+    <div className="space-y-8">
+      <header className="flex items-end justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Games</h1>
+          <p className="text-sm text-neutral-400">
+            {(total ?? 0).toLocaleString("en-US")} of {(profile?.games_quota ?? 0).toLocaleString("en-US")} games stored
+          </p>
+        </div>
+        <Link href="/dashboard" className="text-sm text-sky-400 hover:underline">
+          Dashboard
+        </Link>
+      </header>
+
+      <ImportPanel accounts={(accounts ?? []).map((a) => ({ username: a.username, lastSyncedAt: a.last_synced_at }))} />
+
+      <section className="space-y-3">
+        <FilterBar f={f} />
+        {error && <p className="text-sm text-red-400">Could not load games.</p>}
+        {games && games.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-neutral-700 p-8 text-center text-sm text-neutral-400">
+            No games yet. Connect a Chess.com username or upload a PGN above.
+          </p>
+        ) : (
+          <table className="w-full text-sm" data-testid="games-table">
+            <thead className="text-left text-xs uppercase tracking-wide text-neutral-500">
+              <tr className="border-b border-neutral-800">
+                <th className="py-2 pr-3 font-medium">Date</th>
+                <th className="py-2 pr-3 font-medium">Opponent</th>
+                <th className="py-2 pr-3 font-medium">Result</th>
+                <th className="py-2 pr-3 font-medium">Time</th>
+                <th className="py-2 pr-3 font-medium">Opening</th>
+                <th className="py-2 pr-3 font-medium">Analysis</th>
+              </tr>
+            </thead>
+            <tbody>
+              {games?.map((g) => {
+                const white = g.user_color === "white";
+                const opp = white ? g.black_username : g.white_username;
+                const oppRating = white ? g.black_rating : g.white_rating;
+                return (
+                  <tr key={g.id} className="border-b border-neutral-900 hover:bg-neutral-900/60">
+                    <td className="py-2 pr-3 whitespace-nowrap text-neutral-400">
+                      <Link href={`/games/${g.id}`} className="hover:text-white">
+                        {new Date(g.played_at).toISOString().slice(0, 10)}
+                      </Link>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <Link href={`/games/${g.id}`} className="flex items-center gap-2 hover:underline">
+                        <ColorDot color={g.user_color} />
+                        <span>{opp ?? "Unknown"}</span>
+                        {oppRating !== null && <span className="text-neutral-500">({oppRating})</span>}
+                        {!g.account_id && <span className="text-xs text-neutral-600">PGN</span>}
+                      </Link>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <ResultBadge result={g.result} />
+                    </td>
+                    <td className="py-2 pr-3 whitespace-nowrap text-neutral-300">
+                      {g.time_class}
+                      {g.time_control && <span className="text-neutral-500"> · {g.time_control}</span>}
+                    </td>
+                    <td className="max-w-xs truncate py-2 pr-3 text-neutral-300" title={g.opening ?? undefined}>
+                      {g.eco && <span className="mr-1 font-mono text-xs text-neutral-500">{g.eco}</span>}
+                      {g.opening ?? "—"}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <StatusBadge status={g.analysis_status} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        <Pager f={f} pages={pages} />
+      </section>
+    </div>
+  );
+}
+
+function hrefWith(f: Filters, patch: Partial<Filters>) {
+  const merged = { ...f, ...patch };
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(merged)) if (v !== undefined && v !== "" && !(k === "page" && v === 1)) sp.set(k, String(v));
+  const s = sp.toString();
+  return s ? `/games?${s}` : "/games";
+}
+
+function FilterBar({ f }: { f: Filters }) {
+  const sel = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm";
+  return (
+    <form method="get" action="/games" className="flex flex-wrap items-center gap-2">
+      <input name="q" defaultValue={f.q ?? ""} placeholder="Opponent" className={`${sel} w-44`} />
+      <select name="color" defaultValue={f.color ?? ""} className={sel}>
+        <option value="">Any color</option>
+        <option value="white">White</option>
+        <option value="black">Black</option>
+      </select>
+      <select name="result" defaultValue={f.result ?? ""} className={sel}>
+        <option value="">Any result</option>
+        <option value="win">Win</option>
+        <option value="loss">Loss</option>
+        <option value="draw">Draw</option>
+      </select>
+      <select name="tc" defaultValue={f.tc ?? ""} className={sel}>
+        <option value="">Any time control</option>
+        {["bullet", "blitz", "rapid", "daily", "classical"].map((t) => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ))}
+      </select>
+      <select name="status" defaultValue={f.status ?? ""} className={sel}>
+        <option value="">Any analysis</option>
+        <option value="done">Analyzed</option>
+        <option value="pending">Not analyzed</option>
+      </select>
+      <button type="submit" className="rounded bg-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-600">
+        Filter
+      </button>
+      <Link href="/games" className="text-sm text-neutral-400 hover:text-white">
+        Clear
+      </Link>
+    </form>
+  );
+}
+
+function Pager({ f, pages }: { f: Filters; pages: number }) {
+  if (pages <= 1) return null;
+  const link = "rounded border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800";
+  return (
+    <nav className="flex items-center justify-end gap-3 text-sm">
+      {f.page > 1 && (
+        <Link className={link} href={hrefWith(f, { page: f.page - 1 })}>
+          ← Newer
+        </Link>
+      )}
+      <span className="text-neutral-400">
+        Page {f.page} of {pages}
+      </span>
+      {f.page < pages && (
+        <Link className={link} href={hrefWith(f, { page: f.page + 1 })}>
+          Older →
+        </Link>
+      )}
+    </nav>
+  );
+}

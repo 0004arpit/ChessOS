@@ -9,6 +9,9 @@ export default function HomePage() {
         <Link className="text-sky-400 underline" href="/dashboard">
           Dashboard →
         </Link>
+        <Link className="text-sky-400 underline" href="/games">
+          Games →
+        </Link>
         <Link className="text-sky-400 underline" href="/spike">
           Stockfish timing spike →
         </Link>
