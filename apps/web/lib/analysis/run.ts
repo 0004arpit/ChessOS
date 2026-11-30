@@ -3,6 +3,7 @@ import { normalizeFen, sideToMove } from "./fen";
 import type { GamePosition } from "./positions";
 import { encodeEval } from "@chessos/core";
 import type { StockfishEngine } from "@/lib/engine/stockfish";
+import type { AnalysisView } from "./view";
 
 export interface RunProgress {
   done: number;
@@ -101,4 +102,16 @@ export async function runAnalysis(opts: {
     onProgress({ ...progress });
   }
   return { engineId: ENGINE_ID, depth, evals, bestMoves, pvs };
+}
+
+/** Sends an engine run to /api/analysis/save; returns the server-validated analysis or throws. */
+export async function saveAnalysis(gameId: string, sub: EngineSubmission): Promise<AnalysisView> {
+  const res = await fetch("/api/analysis/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gameId, ...sub }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { analysis?: AnalysisView; error?: { message?: string } };
+  if (!res.ok || !json.analysis) throw new Error(json.error?.message ?? `Save failed (${res.status})`);
+  return json.analysis;
 }

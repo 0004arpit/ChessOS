@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ColorDot, ResultBadge, StatusBadge } from "@/components/badges";
 import { createClient } from "@/lib/supabase/server";
+import { BatchAnalyzePanel } from "./BatchAnalyzePanel";
 import { ImportPanel } from "./ImportPanel";
 import { PruneGamesPanel } from "./PruneGamesPanel";
 
@@ -50,11 +51,12 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
   if (f.status) query = query.eq("analysis_status", f.status);
   if (f.q) query = query.or(`white_username.ilike.*${f.q}*,black_username.ilike.*${f.q}*`);
 
-  const [{ data: games, count, error }, { data: accounts }, { data: profile }, { count: total }] = await Promise.all([
+  const [{ data: games, count, error }, { data: accounts }, { data: profile }, { count: total }, { count: pendingCount }] = await Promise.all([
     query,
     supabase.from("chess_accounts").select("id, username, last_synced_at").order("created_at"),
     supabase.from("profiles").select("games_quota").eq("id", user.id).single(),
     supabase.from("games").select("id", { count: "exact", head: true }),
+    supabase.from("games").select("id", { count: "exact", head: true }).eq("analysis_status", "pending"),
   ]);
   const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
 
@@ -82,6 +84,7 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
       </header>
 
       <ImportPanel accounts={(accounts ?? []).map((a) => ({ username: a.username, lastSyncedAt: a.last_synced_at }))} />
+      <BatchAnalyzePanel pendingCount={pendingCount ?? 0} />
 
       <section className="space-y-3">
         <FilterBar f={f} />

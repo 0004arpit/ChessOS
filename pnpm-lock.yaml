@@ -185,6 +185,9 @@ importers:
 
   .:
     devDependencies:
+      '@chessos/core':
+        specifier: workspace:*
+        version: link:packages/core
       '@supabase/supabase-js':
         specifier: ^2.119.2
         version: 2.119.2

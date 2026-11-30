@@ -46,6 +46,7 @@ export function PruneGamesPanel({ total }: { total: number }) {
         deletedCount?: number;
         analyzedDeletedCount?: number;
         remainingGames?: number | null;
+        insights?: "updated" | "unchanged" | "failed";
         error?: { message?: string };
       };
       if (!res.ok) {
@@ -57,7 +58,9 @@ export function PruneGamesPanel({ total }: { total: number }) {
         kind: "ok",
         text:
           `Removed ${n} game${n === 1 ? "" : "s"}` +
-          (json.analyzedDeletedCount ? ` (${json.analyzedDeletedCount} analyzed; Insights updated)` : "") +
+          (json.analyzedDeletedCount
+            ? ` (${json.analyzedDeletedCount} analyzed; ${json.insights === "failed" ? "Insights refresh failed — it will catch up after your next analysis" : "Insights updated"})`
+            : "") +
           (typeof json.remainingGames === "number" ? `. ${json.remainingGames.toLocaleString("en-US")} games left.` : "."),
       });
       setPending(null);

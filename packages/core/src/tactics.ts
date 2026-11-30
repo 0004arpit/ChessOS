@@ -182,11 +182,23 @@ export const SEE_VALUE: Record<PieceType, number> = { p: 100, n: 320, b: 330, r:
  * would lose. Attackers are re-scanned after each capture, so a rook behind a rook (battery) or a
  * bishop behind a queen (x-ray) joins in. Pins are ignored; a king never captures into an attacked
  * square. A quiet move (empty `to`) scores 0 if the piece is safe there and negative if it hangs.
+ *
+ * Promotions: a pawn reaching rank 1/8 gains SEE_VALUE[promo] - SEE_VALUE.p and is worth the promoted
+ * piece from then on (`promo` for the first move, default queen; recapturing pawns promote to a queen).
  */
-export function seeMove(board0: readonly (Piece | null)[], from: number, to: number): number {
+export function seeMove(
+  board0: readonly (Piece | null)[],
+  from: number,
+  to: number,
+  promo?: string,
+): number {
   const board = board0.slice();
   const mover = board[from];
   if (!mover) return 0;
+  const lastRank = rankOf(to) === 0 || rankOf(to) === 7;
+  const promoteTo = (p: Piece, choice?: string): Piece =>
+    p.type === "p" && lastRank ? { type: (["q", "r", "b", "n"].includes(choice ?? "") ? choice : "q") as PieceType, color: p.color } : p;
+  const promoGain = (before: Piece, after: Piece) => SEE_VALUE[after.type] - SEE_VALUE[before.type];
   let victim = board[to] ? SEE_VALUE[board[to]!.type] : 0;
   if (!board[to] && mover.type === "p" && fileOf(from) !== fileOf(to)) {
     // en passant: the captured pawn sits beside the capturing pawn
@@ -196,10 +208,10 @@ export function seeMove(board0: readonly (Piece | null)[], from: number, to: num
       board[ep] = null;
     }
   }
-  const gain: number[] = [victim];
-  let onSquare: Piece = mover;
+  let onSquare: Piece = promoteTo(mover, promo);
+  const gain: number[] = [victim + promoGain(mover, onSquare)];
   board[from] = null;
-  board[to] = mover;
+  board[to] = onSquare;
   let side = other(mover.color);
   for (;;) {
     const attackers = attackersOf(board, to, side);
@@ -212,10 +224,11 @@ export function seeMove(board0: readonly (Piece | null)[], from: number, to: num
       probe[to] = piece;
       if (attackersOf(probe, to, other(side)).length > 0) break; // the king can't recapture into check
     }
-    gain.push(SEE_VALUE[onSquare.type] - gain[gain.length - 1]!);
+    const landed = promoteTo(piece);
+    gain.push(SEE_VALUE[onSquare.type] + promoGain(piece, landed) - gain[gain.length - 1]!);
     board[next] = null;
-    board[to] = piece;
-    onSquare = piece;
+    board[to] = landed;
+    onSquare = landed;
     side = other(side);
   }
   for (let d = gain.length - 1; d > 0; d--) gain[d - 1] = -Math.max(-gain[d - 1]!, gain[d]!);
@@ -224,7 +237,7 @@ export function seeMove(board0: readonly (Piece | null)[], from: number, to: num
 
 /** SEE of a UCI move in a FEN position (centipawns for the side making the move). */
 export function see(fen: string, uci: string): number {
-  return seeMove(boardFromFen(fen), sq(uci.slice(0, 2)), sq(uci.slice(2, 4)));
+  return seeMove(boardFromFen(fen), sq(uci.slice(0, 2)), sq(uci.slice(2, 4)), uci[4]);
 }
 
 /**
@@ -242,8 +255,10 @@ export function seeOnSquare(board: readonly (Piece | null)[], square: number, by
 export const HANGING_GAIN = 250;
 
 /**
- * The move `uci` (by the side to move in `fen`) captures a knight or bigger and comes out at least
- * HANGING_GAIN ahead after all recaptures (SEE): e.g. a free knight, or a queen taken by a rook.
+ * The move `uci` (by the side to move in `fen`) captures an UNDEFENDED knight or bigger (nothing of
+ * the victim's side can recapture, x-rays included) and comes out at least HANGING_GAIN ahead (SEE).
+ * Winning a defended piece in an exchange (e.g. rook takes a defended queen) is not a "hanging
+ * piece" (Lichess's hangingPiece definition); the benchmark showed counting it cost precision.
  */
 export function winsHangingPiece(fen: string, uci: string): boolean {
   const before = boardFromFen(fen);
@@ -251,7 +266,9 @@ export function winsHangingPiece(fen: string, uci: string): boolean {
   const victim = before[sq(uci.slice(2, 4))];
   if (!mover || !victim || victim.color === mover.color || victim.type === "k") return false;
   if (SEE_VALUE[victim.type] < SEE_VALUE.n) return false;
-  if (!play(fen, uci)) return false; // must be legal
+  const res = play(fen, uci); // must be legal
+  if (!res) return false;
+  if (attackersOf(boardFromFen(res.fen), sq(uci.slice(2, 4)), victim.color).length > 0) return false;
   return see(fen, uci) >= HANGING_GAIN;
 }
 
@@ -330,10 +347,23 @@ export function createsPinOrSkewer(fen: string, uci: string): boolean {
 export function isBackRankMate(fen: string, uci: string): boolean {
   const res = play(fen, uci);
   if (!res || !res.chess.isCheckmate()) return false;
-  if (res.piece !== "r" && res.piece !== "q") return false;
   const defender = res.chess.turn() as Side;
-  const rank = rankOf(sq(uci.slice(2, 4)));
-  return rank === (defender === "w" ? 0 : 7);
+  const attacker = other(defender);
+  const board = boardFromFen(res.fen);
+  const backRank = defender === "w" ? 0 : 7;
+  const king = board.findIndex((p) => p?.type === "k" && p.color === defender);
+  if (king < 0 || rankOf(king) !== backRank) return false;
+  // Lichess's definition: every square in front of the king holds one of the defender's own pieces
+  // that the attacker doesn't hit (the king is boxed in by its own men) ...
+  const forward = defender === "w" ? 1 : -1;
+  for (let df = -1; df <= 1; df++) {
+    const f = fileOf(king) + df;
+    if (f < 0 || f > 7) continue;
+    const s = (backRank + forward) * 8 + f;
+    if (board[s]?.color !== defender || attackersOf(board, s, attacker).length > 0) return false;
+  }
+  // ... and the check comes along the back rank.
+  return attackersOf(board, king, attacker).some((s) => rankOf(s) === backRank);
 }
 
 /** Endgame: at most 6 knights / bishops / rooks / queens left in total (Lichess's divider rule). */
@@ -454,6 +484,36 @@ function moverWin(e: number, mover: Side): number {
  *     recapture on the square the opponent just moved to, so ordinary trades don't count.
  * evalSwing = the win% the opponent's previous move gave away (the chance that was taken), or 0.
  */
+/**
+ * `uci` takes back on the square where the opponent's previous move `prevUci` (played from `prevFen`)
+ * just captured something worth at least as much as what `uci` now takes: a plain trade, not a
+ * hanging piece (Lichess's hangingPiece rule). Taking a knight that grabbed a pawn is NOT a recapture.
+ */
+export function isRecapture(prevFen: string, prevUci: string, fen: string, uci: string): boolean {
+  const to = prevUci.slice(2, 4);
+  if (to !== uci.slice(2, 4)) return false;
+  const lost = boardFromFen(prevFen)[sq(to)];
+  const taken = boardFromFen(fen)[sq(to)];
+  return !!lost && !!taken && SEE_VALUE[lost.type] >= SEE_VALUE[taken.type];
+}
+
+/**
+ * The tactical motifs a single move executes, judged from the position alone (no engine):
+ *   - a move that checkmates → ["missed_mate"], plus "back_rank" for a back-rank mate (nothing else);
+ *   - otherwise every SEE-sound motif that fires: fork, pin/skewer, hanging-piece capture.
+ * Used by the "found" detector and by the detector benchmark (multi-label).
+ */
+export function tacticMotifsOfMove(fen: string, uci: string): TacticMotif[] {
+  const res = play(fen, uci);
+  if (!res) return [];
+  if (res.chess.isCheckmate()) return isBackRankMate(fen, uci) ? ["missed_mate", "back_rank"] : ["missed_mate"];
+  const out: TacticMotif[] = [];
+  if (createsFork(fen, uci)) out.push("fork_or_double_attack");
+  if (createsPinOrSkewer(fen, uci)) out.push("pin_or_skewer");
+  if (winsHangingPiece(fen, uci)) out.push("hanging_piece");
+  return out;
+}
+
 function detectFound(input: DetectInput, i: number): TacticEvent[] {
   const { fens, playedMoves, evals, plies } = input;
   const p = plies[i]!;
@@ -474,9 +534,8 @@ function detectFound(input: DetectInput, i: number): TacticEvent[] {
   if (createsPinOrSkewer(fenBefore, played)) return [ev("pin_or_skewer")];
   if (winsHangingPiece(fenBefore, played)) {
     const punished = prev !== undefined && (prev.cls === "mistake" || prev.cls === "blunder");
-    // A recapture = the opponent just captured on this square and we take back (a plain trade).
-    const dest = played.slice(2, 4);
-    const recapture = i > 0 && playedMoves[i - 1]!.slice(2, 4) === dest && boardFromFen(fens[i - 1]!)[sq(dest)] !== null;
+    // Taking back after the opponent captured something at least as valuable is a trade.
+    const recapture = i > 0 && isRecapture(fens[i - 1]!, playedMoves[i - 1]!, fenBefore, played);
     if (punished && !recapture) return [ev("hanging_piece")];
   }
   return [];

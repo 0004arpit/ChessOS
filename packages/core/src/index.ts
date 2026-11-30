@@ -9,3 +9,4 @@ export * from "./tactics";
 export * from "./weakness";
 export * from "./puzzles";
 export * from "./srs";
+export * from "./benchmark";

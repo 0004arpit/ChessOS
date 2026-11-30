@@ -30,8 +30,26 @@ export const OUTCOME_QUALITY: Record<ReviewOutcome, number> = { solved: 5, hint:
 
 const DAY_MS = 86_400_000;
 
-export function schedule(prev: SrsState | null, outcome: ReviewOutcome, now: Date = new Date()): SrsResult {
-  const s = prev ?? INITIAL_SRS;
+const finiteOr = (x: unknown, fallback: number) => (typeof x === "number" && Number.isFinite(x) ? x : fallback);
+
+/**
+ * Makes a stored / caller-supplied state safe: non-finite values fall back to the initial state,
+ * then everything is clamped to its valid range (ease [MIN_EASE, MAX_EASE], interval
+ * [0, MAX_INTERVAL_DAYS], counts whole numbers >= 0).
+ */
+export function sanitizeSrs(prev: Partial<SrsState> | null | undefined): SrsState {
+  if (!prev) return INITIAL_SRS;
+  return {
+    easeFactor: Math.min(MAX_EASE, Math.max(MIN_EASE, finiteOr(prev.easeFactor, INITIAL_SRS.easeFactor))),
+    intervalDays: Math.min(MAX_INTERVAL_DAYS, Math.max(0, finiteOr(prev.intervalDays, 0))),
+    repetitions: Math.min(1_000_000, Math.max(0, Math.floor(finiteOr(prev.repetitions, 0)))),
+    lapses: Math.min(1_000_000, Math.max(0, Math.floor(finiteOr(prev.lapses, 0)))),
+  };
+}
+
+export function schedule(prev: Partial<SrsState> | null, outcome: ReviewOutcome, now: Date = new Date()): SrsResult {
+  const s = sanitizeSrs(prev);
+  const nowMs = Number.isFinite(now.getTime()) ? now.getTime() : Date.now();
   const q = OUTCOME_QUALITY[outcome];
   // Standard SM-2 ease update, clamped to [MIN_EASE, MAX_EASE].
   const ease = Math.min(MAX_EASE, Math.max(MIN_EASE, s.easeFactor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))));
@@ -59,6 +77,6 @@ export function schedule(prev: SrsState | null, outcome: ReviewOutcome, now: Dat
     repetitions,
     lapses,
     state,
-    nextDueAt: new Date(now.getTime() + intervalDays * DAY_MS),
+    nextDueAt: new Date(nowMs + intervalDays * DAY_MS),
   };
 }

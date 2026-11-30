@@ -75,6 +75,7 @@ const { POST: importPgn } = await import("@/app/api/import/pgn/route");
 const { POST: reviewPuzzle } = await import("@/app/api/puzzles/review/route");
 const { POST: importLink } = await import("@/app/api/import/chesscom-link/route");
 const { POST: pruneGames } = await import("@/app/api/games/prune/route");
+const { GET: pendingGames } = await import("@/app/api/games/pending/route");
 const chesscom = await import("@/lib/chesscom/client");
 
 const post = (body: unknown) =>
@@ -667,5 +668,65 @@ describe("/api/games/prune", () => {
     const res = await pruneGames(post({ count: 2 }));
     expect(await res.json()).toMatchObject({ deletedCount: 2, analyzedDeletedCount: 0, insights: "unchanged", remainingGames: 8 });
     expect(adminClient.log.some((l) => l.startsWith("weakness_scores") || l.startsWith("game_analysis"))).toBe(false);
+  });
+});
+
+describe("GET /api/games/pending", () => {
+  const get = (qs = "") => new Request(`http://localhost/api/games/pending${qs}`);
+  function setup(rows: Record<string, unknown>[] = []) {
+    userClient = fakeClient({ user: USER, tables: { games: { data: rows, error: null } } });
+    adminClient = fakeClient();
+  }
+
+  it("401 when signed out, and nothing is read", async () => {
+    userClient = fakeClient({ user: null });
+    adminClient = fakeClient();
+    const res = await pendingGames(get("?limit=5"));
+    expect(res.status).toBe(401);
+    expect(userClient.from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["?limit=5", 5],
+    ["?limit=20", 20],
+    ["?limit=500", 20],
+    ["?limit=0", 1],
+    ["?limit=-3", 1],
+    ["?limit=7.9", 7],
+    ["?limit=abc", 10],
+    ["", 10],
+  ])("clamps %s to %i", async (qs, expected) => {
+    setup();
+    const res = await pendingGames(get(qs));
+    expect(res.status).toBe(200);
+    expect((await res.json()).limit).toBe(expected);
+    expect(userClient.log).toContain(`games.limit(${expected})`);
+  });
+
+  it("reads only this user's pending games with the RLS client (never the service role), newest first", async () => {
+    setup([
+      { id: "g1", pgn: "1. e4 *", user_color: "white", white_username: "me", black_username: "opp1" },
+      { id: "g2", pgn: "1. d4 *", user_color: "black", white_username: "opp2", black_username: "me" },
+      { id: "g3", pgn: "1. c4 *", user_color: "black", white_username: null, black_username: "me" },
+    ]);
+    const res = await pendingGames(get("?limit=3"));
+    const json = await res.json();
+    expect(json.games).toEqual([
+      { id: "g1", pgn: "1. e4 *", userColor: "white", opponent: "opp1" },
+      { id: "g2", pgn: "1. d4 *", userColor: "black", opponent: "opp2" },
+      { id: "g3", pgn: "1. c4 *", userColor: "black", opponent: "Opponent" },
+    ]);
+    expect(userClient.log).toContain(`games.eq("user_id","${USER.id}")`);
+    expect(userClient.log).toContain(`games.eq("analysis_status","pending")`);
+    expect(userClient.log).toContain(`games.order("played_at",{"ascending":false})`);
+    expect(adminClient.from).not.toHaveBeenCalled();
+    expect(adminClient.rpc).not.toHaveBeenCalled();
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("500 when the query fails", async () => {
+    userClient = fakeClient({ user: USER, tables: { games: { data: null, error: { message: "boom" } } } });
+    adminClient = fakeClient();
+    expect((await pendingGames(get())).status).toBe(500);
   });
 });

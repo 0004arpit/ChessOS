@@ -166,15 +166,25 @@ describe("detectTactics v2: found", () => {
     });
     expect(motifs(punish)).toEqual(["hanging_piece:found@2"]);
     expect(punish[0]!.evalSwing).toBeGreaterThan(30);
-    // 1...Qxd5 (taking a rook) 2.exd5 is just a recapture, even though the queen is "won".
+    // 1...Rxd5 2.exd5 takes back a rook for a rook: a plain trade, never a hanging piece.
     const trade = scenario({
-      start: "4k3/8/8/q2R4/4P3/8/8/4K3 b - - 0 1",
+      start: "4k3/8/8/r2R4/4P3/8/8/4K3 b - - 0 1",
       moves: ["a5d5", "e4d5"],
       evals: [-200, 600, 600],
       bestMoves: ["a5e1", "e4d5", "e8e7"],
       side: "w",
     });
     expect(motifs(trade)).toEqual([]);
+    // 1...Qxd5?? 2.exd5: the queen grabbed a (defended) rook and is taken: the opponent lost more
+    // than it won, so this IS a hanging piece (Lichess rule: only equal-or-better recaptures are trades).
+    const greedy = scenario({
+      start: "4k3/8/8/q2R4/4P3/8/8/4K3 b - - 0 1",
+      moves: ["a5d5", "e4d5"],
+      evals: [-200, 600, 600],
+      bestMoves: ["a5e1", "e4d5", "e8e7"],
+      side: "w",
+    });
+    expect(motifs(greedy)).toEqual(["hanging_piece:found@2"]);
   });
 
   it("no found event for a fork that doesn't leave the user clearly better", () => {

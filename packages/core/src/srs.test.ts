@@ -36,3 +36,46 @@ describe("SM-2 schedule", () => {
     expect(s.easeFactor).toBe(MIN_EASE);
   });
 });
+
+import { MAX_INTERVAL_DAYS, sanitizeSrs } from "./srs";
+
+describe("SM-2 input sanitising", () => {
+  it("replaces non-finite values with the initial state", () => {
+    expect(sanitizeSrs({ easeFactor: NaN, intervalDays: Infinity, repetitions: NaN, lapses: -Infinity })).toEqual(INITIAL_SRS);
+  });
+
+  it("clamps out-of-range values and floors counts", () => {
+    expect(sanitizeSrs({ easeFactor: 0.2, intervalDays: -5, repetitions: -3.7, lapses: 2.9 })).toEqual({
+      easeFactor: MIN_EASE,
+      intervalDays: 0,
+      repetitions: 0,
+      lapses: 2,
+    });
+    expect(sanitizeSrs({ easeFactor: 99, intervalDays: 1e9, repetitions: 4, lapses: 0 })).toMatchObject({
+      easeFactor: 5,
+      intervalDays: MAX_INTERVAL_DAYS,
+    });
+  });
+
+  it("schedule never returns NaN or a negative interval for garbage input", () => {
+    for (const bad of [
+      { easeFactor: NaN, intervalDays: NaN, repetitions: NaN, lapses: NaN },
+      { easeFactor: -1, intervalDays: -100, repetitions: 7, lapses: -2 },
+      { easeFactor: Infinity, intervalDays: Infinity, repetitions: Infinity, lapses: Infinity },
+    ]) {
+      for (const outcome of ["solved", "hint", "failed"] as const) {
+        const r = schedule(bad, outcome, NOW);
+        for (const v of [r.easeFactor, r.intervalDays, r.repetitions, r.lapses, r.nextDueAt.getTime()]) {
+          expect(Number.isFinite(v)).toBe(true);
+        }
+        expect(r.intervalDays).toBeGreaterThanOrEqual(1);
+        expect(r.lapses).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it("an invalid 'now' falls back to the current time instead of an Invalid Date", () => {
+    const r = schedule(null, "solved", new Date("nope"));
+    expect(Number.isFinite(r.nextDueAt.getTime())).toBe(true);
+  });
+});

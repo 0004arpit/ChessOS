@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DEPTH_PRESETS, type AnalysisDepth } from "@/lib/analysis/config";
 import type { GamePosition } from "@/lib/analysis/positions";
-import { AnalysisCancelled, type RunProgress, runAnalysis } from "@/lib/analysis/run";
+import { AnalysisCancelled, type RunProgress, runAnalysis, saveAnalysis } from "@/lib/analysis/run";
 import type { AnalysisView } from "@/lib/analysis/view";
 import { StockfishEngine } from "@/lib/engine/stockfish";
 
@@ -62,14 +62,7 @@ export function AnalyzePanel({
         onProgress: setProgress,
       });
       setPhase("saving");
-      const res = await fetch("/api/analysis/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gameId, ...sub }),
-      });
-      const json = (await res.json().catch(() => ({}))) as { analysis?: AnalysisView; error?: { message?: string } };
-      if (!res.ok || !json.analysis) throw new Error(json.error?.message ?? `Save failed (${res.status})`);
-      onAnalyzed(json.analysis);
+      onAnalyzed(await saveAnalysis(gameId, sub));
       setPhase("idle");
       setMessage(`Analyzed in ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
     } catch (err) {

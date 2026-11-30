@@ -16,9 +16,11 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:types": "supabase gen types --lang typescript --schema public > apps/web/lib/supabase/database.types.ts",
-    "check:chesscom-etag": "tsx scripts/check-chesscom-etag.ts"
+    "check:chesscom-etag": "tsx scripts/check-chesscom-etag.ts",
+    "eval:detectors": "tsx scripts/eval-detectors.ts"
   },
   "devDependencies": {
+    "@chessos/core": "workspace:*",
     "@supabase/supabase-js": "^2.119.2",
     "@types/node": "^26.6.11",
     "supabase": "^3.4.0",

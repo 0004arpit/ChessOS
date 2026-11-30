@@ -100,30 +100,47 @@ function PuzzleBoard({
     return () => window.clearTimeout(t);
   }, [puzzle.setupMove, userStart]);
 
+  /** The attempt being saved: kept so "Retry save" resends the same outcome and time. */
+  const attempt = useRef<{ outcome: Outcome; timeMs: number } | null>(null);
+  const counted = useRef(false);
+  const [saving, setSaving] = useState(false);
+
   const record = useCallback(
     async (outcome: Outcome) => {
       if (recorded.current) return;
       recorded.current = true;
-      onDone(outcome);
+      attempt.current ??= { outcome, timeMs: Math.min(3_600_000, Math.max(0, Date.now() - startedAt.current)) };
+      if (!counted.current) {
+        counted.current = true;
+        onDone(attempt.current.outcome); // the session tally counts each puzzle once, retries or not
+      }
+      setSaving(true);
+      setReviewError(null);
+      let failure: string | null = null;
       try {
         const res = await fetch("/api/puzzles/review", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            puzzleId: puzzle.id,
-            outcome,
-            timeMs: Math.min(3_600_000, Math.max(0, Date.now() - startedAt.current)),
-          }),
+          body: JSON.stringify({ puzzleId: puzzle.id, ...attempt.current }),
         });
         const json = (await res.json().catch(() => ({}))) as { review?: ReviewResult; error?: { message?: string } };
-        if (!res.ok || !json.review) setReviewError(json.error?.message ?? `Could not save the result (${res.status}).`);
+        if (!res.ok || !json.review) failure = json.error?.message ?? `Could not save the result (${res.status}).`;
         else setReview(json.review);
       } catch {
-        setReviewError("Network error: the result was not saved.");
+        failure = "Network error: the result was not saved.";
       }
+      if (failure) {
+        recorded.current = false; // allow "Retry save"
+        setReviewError(failure);
+      }
+      setSaving(false);
     },
     [onDone, puzzle.id],
   );
+
+  function retrySave() {
+    if (attempt.current) void record(attempt.current.outcome);
+  }
 
   /** Plays solution moves from `from` with a delay each, then calls `done`. */
   const autoplay = (startFen: string, from: number, done: () => void) => {
@@ -275,12 +292,24 @@ function PuzzleBoard({
           {phase === "failed" && <span className="text-orange-400">Solution shown. This puzzle comes back tomorrow.</span>}
         </div>
 
-        {finished && (review || reviewError) && (
+        {finished && review && (
           <p className="text-xs text-neutral-500" data-testid="puzzle-review">
-            {review
-              ? `Next review in ${review.intervalDays} day${review.intervalDays === 1 ? "" : "s"} (${review.nextDueAt.slice(0, 10)}).`
-              : reviewError}
+            {`Next review in ${review.intervalDays} day${review.intervalDays === 1 ? "" : "s"} (${review.nextDueAt.slice(0, 10)}).`}
           </p>
+        )}
+        {reviewError && !review && (
+          <div className="flex items-center gap-3 text-xs" data-testid="puzzle-review-error">
+            <span className="text-red-400">{reviewError}</span>
+            <button
+              type="button"
+              onClick={retrySave}
+              disabled={saving}
+              className="rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-800 disabled:opacity-50"
+              data-testid="retry-save"
+            >
+              {saving ? "Saving…" : "Retry save"}
+            </button>
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
