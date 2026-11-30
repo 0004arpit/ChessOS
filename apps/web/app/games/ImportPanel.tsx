@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type DragEvent, type FormEvent, useState } from "react";
 
@@ -10,6 +11,18 @@ interface ApiErrorBody {
 }
 
 const MAX_SYNC_ATTEMPTS = 20;
+
+const TYPE_OPTIONS = [
+  { value: "all", label: "All types" },
+  { value: "rapid", label: "Rapid" },
+  { value: "blitz", label: "Blitz" },
+  { value: "bullet", label: "Bullet" },
+  { value: "daily", label: "Daily" },
+] as const;
+type TypeOption = (typeof TYPE_OPTIONS)[number]["value"];
+
+const COUNT_OPTIONS = ["25", "50", "100", "250", "all", "custom"] as const;
+type CountOption = (typeof COUNT_OPTIONS)[number];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,14 +65,26 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
   const [username, setUsername] = useState(accounts[0]?.username ?? "");
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
+  const [type, setType] = useState<TypeOption>("all");
+  const [countOpt, setCountOpt] = useState<CountOption>("all");
+  const [customCount, setCustomCount] = useState("10");
 
   async function sync(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    const maxGames =
+      countOpt === "all" ? undefined : countOpt === "custom" ? Math.floor(Number(customCount)) : Number(countOpt);
+    if (maxGames !== undefined && !(maxGames >= 1 && maxGames <= 1500)) {
+      setBanner({ kind: "error", text: "Enter a number of games between 1 and 1500." });
+      return;
+    }
+    const timeClasses = type === "all" ? undefined : [type];
     setBusy(true);
     setBanner({ kind: "info", text: "Syncing recent months from Chess.com…" });
     let imported = 0;
     let skipped = 0;
+    let filtered = 0;
+    let beyondLimit = 0;
     let monthsSynced = 0;
     let monthsUnchanged = 0;
     let quotaRemaining: number | null = null;
@@ -70,7 +95,13 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
       // Serial loop: the server handles one batch of months per call; "busy" means both
       // import slots are taken (or Chess.com asked us to slow down), so back off with jitter.
       for (let attempt = 0; attempt < MAX_SYNC_ATTEMPTS; attempt++) {
-        const { res, json } = await postJson("/api/import/chesscom", { username, months });
+        // maxGames is the total for this sync: each call only asks for what is still missing.
+        const { res, json } = await postJson("/api/import/chesscom", {
+          username,
+          months,
+          timeClasses,
+          maxGames: maxGames === undefined ? undefined : maxGames - imported,
+        });
         if (res.status === 503 && json.error?.code === "busy") {
           const wait = (json.error.retryAfter ?? 5) * 1000 + Math.random() * 1000;
           busyMessage = json.error.message ?? "Waiting for a free import slot…";
@@ -84,12 +115,14 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
         }
         imported += Number(json.imported ?? 0);
         skipped += Number(json.skipped ?? 0);
+        filtered += Number(json.filtered ?? 0);
+        beyondLimit += Number(json.beyondLimit ?? 0);
         monthsSynced += Number(json.monthsSynced ?? 0);
         monthsUnchanged += Number(json.monthsUnchanged ?? 0);
         quotaRemaining = Number(json.quotaRemaining ?? 0);
         const pending = Array.isArray(json.pendingMonths) ? (json.pendingMonths as string[]) : [];
         busyMessage = null;
-        if (pending.length === 0 || quotaRemaining === 0) {
+        if (pending.length === 0 || quotaRemaining === 0 || json.limitReached === true) {
           finished = true;
           break;
         }
@@ -111,7 +144,10 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
       setBanner({
         kind: "ok",
         text:
-          `Imported ${imported} new game${imported === 1 ? "" : "s"} (${skipped} skipped). ` +
+          `Imported ${imported} new game${imported === 1 ? "" : "s"} (${skipped} skipped` +
+          (filtered > 0 ? `, ${filtered} of other types` : "") +
+          (beyondLimit > 0 ? `, ${beyondLimit} older ones left for later` : "") +
+          "). " +
           `${monthsSynced} month(s) fetched, ${monthsUnchanged} unchanged.` +
           (quotaRemaining !== null ? ` ${quotaRemaining} games left in your quota.` : ""),
       });
@@ -127,9 +163,10 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
     <section className="space-y-3 rounded-lg border border-neutral-800 p-5">
       <h2 className="font-semibold">Connect Chess.com</h2>
       <p className="text-xs text-neutral-500">
-        Imports your last 3 months of public games. Closed months are never re-downloaded. Up to 2 usernames.
+        Imports your last 3 months of public games, newest first. Closed months are never re-downloaded. Up to 2
+        usernames.
       </p>
-      <form onSubmit={sync} className="flex gap-2">
+      <form onSubmit={sync} className="flex flex-wrap gap-2">
         <input
           value={username}
           onChange={(e) => setUsername(e.target.value)}
@@ -146,6 +183,43 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
         >
           {busy ? "Syncing…" : "Sync"}
         </button>
+        <div className="flex basis-full items-center gap-2 text-sm">
+          <select
+            value={type}
+            onChange={(e) => setType(e.target.value as TypeOption)}
+            aria-label="Game type"
+            className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5"
+          >
+            {TYPE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={countOpt}
+            onChange={(e) => setCountOpt(e.target.value as CountOption)}
+            aria-label="How many games"
+            className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5"
+          >
+            {COUNT_OPTIONS.map((c) => (
+              <option key={c} value={c}>
+                {c === "all" ? "All (last 3 months)" : c === "custom" ? "Custom…" : `Newest ${c}`}
+              </option>
+            ))}
+          </select>
+          {countOpt === "custom" && (
+            <input
+              type="number"
+              min={1}
+              max={1500}
+              value={customCount}
+              onChange={(e) => setCustomCount(e.target.value)}
+              aria-label="Custom number of games"
+              className="w-20 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5"
+            />
+          )}
+        </div>
       </form>
       {accounts.length > 0 && (
         <ul className="flex flex-wrap gap-2 text-xs text-neutral-400">
@@ -164,7 +238,84 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
         </ul>
       )}
       <BannerView banner={banner} />
+      <LinkImport defaultUsername={accounts[0]?.username ?? ""} />
     </section>
+  );
+}
+
+/** Imports one game by its Chess.com URL (looked up in the player's monthly archives). */
+function LinkImport({ defaultUsername }: { defaultUsername: string }) {
+  const router = useRouter();
+  const [url, setUrl] = useState("");
+  const [username, setUsername] = useState(defaultUsername);
+  const [busy, setBusy] = useState(false);
+  const [banner, setBanner] = useState<Banner>(null);
+  const [gameId, setGameId] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !url.trim()) return;
+    setBusy(true);
+    setGameId(null);
+    setBanner({ kind: "info", text: "Looking for the game in the player's Chess.com archives…" });
+    try {
+      const { res, json } = await postJson("/api/import/chesscom-link", {
+        url: url.trim(),
+        username: username.trim() ? username.trim() : undefined,
+      });
+      if (!res.ok) {
+        setBanner({ kind: "error", text: json.error?.message ?? `Import failed (${res.status}).` });
+        return;
+      }
+      const id = typeof json.gameId === "string" ? json.gameId : null;
+      setGameId(id);
+      setBanner({ kind: "ok", text: json.duplicate ? "You already have this game." : "Game imported." });
+      setUrl("");
+      router.refresh();
+    } catch {
+      setBanner({ kind: "error", text: "Network error. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 border-t border-neutral-800 pt-3" data-testid="link-import">
+      <form onSubmit={submit} className="flex gap-2">
+        <input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://www.chess.com/game/live/…"
+          aria-label="Chess.com game link"
+          className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm"
+        />
+        <input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="player"
+          aria-label="Player username for the link"
+          pattern="[A-Za-z0-9_\-]{3,25}"
+          className="w-28 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm"
+        />
+        <button
+          type="submit"
+          disabled={busy || !url.trim()}
+          className="rounded border border-neutral-600 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50"
+        >
+          {busy ? "Importing…" : "Import link"}
+        </button>
+      </form>
+      {banner && (
+        <div className="flex items-center gap-3">
+          <BannerView banner={banner} />
+          {gameId && (
+            <Link href={`/games/${gameId}`} className="text-sm text-sky-400 hover:underline" data-testid="link-import-open">
+              Open &amp; analyze →
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
+import { IMPORT_BURST, IMPORT_RATE, hitRateLimit } from "@/lib/api/rate-limit";
 import { ChessComError, fetchArchiveMonths, fetchMonth, fetchPlayer } from "@/lib/chesscom/client";
+import { IMPORT_TIME_CLASSES } from "@/lib/chesscom/import-options";
 import { isMonthSealed } from "@/lib/chesscom/months";
 import { chessComUsernameSchema, normalizeChessComGame } from "@/lib/chesscom/normalize";
 import { QuotaExceededError, insertNewGames, quotaRemaining } from "@/lib/games/store";
@@ -13,16 +15,20 @@ export const maxDuration = 60;
 const MAX_MONTHS = 3;
 const LEASE_TTL_S = 90; // > maxDuration, so a crashed function's slot frees itself
 const TIME_BUDGET_MS = 40_000; // stop starting new months after this; the client calls again
-/** Charged only once a lease is held, so "busy" retries don't use up the hourly import allowance. */
-const RATE = { bucket: "import", windowSeconds: 3600, max: 60 };
-/** Cheap guard against hammering the lease while waiting (the client retries every ~3-8 s). */
-const BURST = { bucket: "import_attempt", windowSeconds: 60, max: 30 };
+/** RATE is charged only once a lease is held, so "busy" retries don't use up the hourly allowance;
+ *  BURST is a cheap guard against hammering the lease while waiting (the client retries every ~3-8 s). */
+const RATE = IMPORT_RATE;
+const BURST = IMPORT_BURST;
 
 const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const bodySchema = z.object({
   username: chessComUsernameSchema,
   /** Specific months to sync; default = the newest MAX_MONTHS archives. */
   months: z.array(yearMonth).min(1).max(MAX_MONTHS).optional(),
+  /** Import at most this many new games in this call (newest first). */
+  maxGames: z.number().int().min(1).max(1500).optional(),
+  /** Only import games of these time classes. */
+  timeClasses: z.array(z.enum(IMPORT_TIME_CLASSES)).min(1).max(4).optional(),
 });
 
 
@@ -33,7 +39,8 @@ export async function POST(request: Request) {
 
   const body = await readJson(request, bodySchema, 4096);
   if ("error" in body) return body.error;
-  const { username } = body.data;
+  const { username, maxGames } = body.data;
+  const timeClasses = body.data.timeClasses ? new Set<string>(body.data.timeClasses) : null;
 
   const admin = createAdminClient();
   const burst = await hitRateLimit(admin, userId, BURST);
@@ -118,8 +125,11 @@ export async function POST(request: Request) {
     const now = new Date();
     let imported = 0;
     let skipped = 0;
+    let filtered = 0;
+    let beyondLimit = 0;
     let monthsSynced = 0;
     let monthsUnchanged = 0;
+    let limitReached = false;
     const pending: string[] = [];
 
     for (const ym of months) {
@@ -128,6 +138,11 @@ export async function POST(request: Request) {
       if (row?.status === "complete" && isMonthSealed(ym, now)) {
         monthsUnchanged++;
         continue;
+      }
+      if (maxGames !== undefined && imported >= maxGames) {
+        // The requested count is reached: stop here, nothing is pending for this request.
+        limitReached = true;
+        break;
       }
       if (Date.now() - started > TIME_BUDGET_MS || quota.remaining === 0) {
         pending.push(ym);
@@ -149,19 +164,30 @@ export async function POST(request: Request) {
       }
 
       const games: NormalizedGame[] = [];
+      let monthFiltered = 0;
       for (const raw of res.games) {
         const n = normalizeChessComGame(raw, username);
-        if (n.ok) games.push(n.game);
-        else skipped++;
+        if (!n.ok) skipped++;
+        else if (timeClasses && !timeClasses.has(n.game.time_class)) monthFiltered++;
+        else games.push(n.game);
       }
-      const r = await insertNewGames(admin, userId, accountId, games, quota.remaining);
+      filtered += monthFiltered;
+      // Never import more than maxGames in total, nor more than the quota allows.
+      const budget = maxGames !== undefined ? Math.min(quota.remaining, maxGames - imported) : quota.remaining;
+      const r = await insertNewGames(admin, userId, accountId, games, budget);
       imported += r.inserted;
-      skipped += r.duplicates + r.overQuota;
+      // Games left out only because of maxGames are not "skipped": a later sync can still import them.
+      const cutByCount = maxGames !== undefined && budget < quota.remaining;
+      skipped += r.duplicates + (cutByCount ? 0 : r.overQuota);
+      if (cutByCount) beyondLimit += r.overQuota;
       quota = { ...quota, used: quota.used + r.inserted, remaining: Math.max(0, quota.remaining - r.inserted) };
       monthsSynced++;
+      if (maxGames !== undefined && imported >= maxGames) limitReached = true;
 
-      // Only trust the ETag (and "complete") when every game of the month was stored.
-      const truncated = r.overQuota > 0;
+      // Only trust the ETag (and "complete") when every game of the month was stored: a month cut
+      // by the quota / maxGames, or filtered by time class, stays partial with no ETag so a later
+      // sync fetches it again and imports the rest.
+      const truncated = r.overQuota > 0 || monthFiltered > 0;
       const { error: amErr } = await admin.from("archive_months").upsert(
         {
           account_id: accountId,
@@ -187,10 +213,13 @@ export async function POST(request: Request) {
     return ok({
       imported,
       skipped,
+      filtered,
+      beyondLimit,
+      limitReached,
       quotaRemaining: quota.remaining,
       monthsSynced,
       monthsUnchanged,
-      pendingMonths: pending,
+      pendingMonths: limitReached ? [] : pending,
       accountId,
     });
   } catch (err) {
@@ -217,19 +246,4 @@ export async function POST(request: Request) {
       console.error("[import/chesscom] lease release threw", { slot, error: error instanceof Error ? error.message : error });
     }
   }
-}
-
-async function hitRateLimit(
-  admin: ReturnType<typeof createAdminClient>,
-  userId: string,
-  r: { bucket: string; windowSeconds: number; max: number },
-): Promise<"ok" | "limited" | "error"> {
-  const { data, error } = await admin.rpc("hit_rate_limit", {
-    p_user_id: userId,
-    p_bucket: r.bucket,
-    p_window_seconds: r.windowSeconds,
-    p_max: r.max,
-  });
-  if (error) return "error";
-  return data ? "ok" : "limited";
 }

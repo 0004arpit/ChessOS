@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ColorDot, ResultBadge, StatusBadge } from "@/components/badges";
 import { createClient } from "@/lib/supabase/server";
 import { ImportPanel } from "./ImportPanel";
+import { PruneGamesPanel } from "./PruneGamesPanel";
 
 export const metadata: Metadata = { title: "Games · ChessOS" };
 
@@ -59,12 +60,13 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-8">
-      <header className="flex items-end justify-between">
+      <header className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold">Games</h1>
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-neutral-400" data-testid="games-stored">
             {(total ?? 0).toLocaleString("en-US")} of {(profile?.games_quota ?? 0).toLocaleString("en-US")} games stored
           </p>
+          <PruneGamesPanel total={total ?? 0} />
         </div>
         <nav className="flex gap-4 text-sm">
           <Link href="/insights" className="text-sky-400 hover:underline" data-testid="insights-link">

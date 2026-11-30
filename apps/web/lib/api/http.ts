@@ -14,6 +14,7 @@ export type ApiErrorCode =
   | "not_found"
   | "busy"
   | "upstream_error"
+  | "unsupported_game"
   | "server_error";
 
 export function apiError(status: number, code: ApiErrorCode, message: string, extra: Record<string, unknown> = {}) {

@@ -7,13 +7,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // ---- fake Supabase query builder: every method chains; awaiting yields the queued result ----
 type Result = { data: unknown; error: { message: string; code?: string } | null; count?: number | null };
+/** One recorded builder call, e.g. ["eq", ["user_id", "..."]]. */
+type Call = [string, unknown[]];
+/** A table result can be computed from the whole call chain (e.g. echo upserted rows). */
+type TableResult = Result | ((chain: Call[]) => Result);
 
-function builder(result: Result, log: string[] = [], table = "") {
+function builder(result: TableResult, log: string[] = [], table = "") {
   const target = {} as Record<string, unknown>;
+  const chain: Call[] = [];
   const proxy: unknown = new Proxy(target, {
     get(_t, prop: string) {
-      if (prop === "then") return (resolve: (r: Result) => void) => resolve(result);
+      if (prop === "then") {
+        return (resolve: (r: Result) => void) => resolve(typeof result === "function" ? result(chain) : result);
+      }
       return (...args: unknown[]) => {
+        chain.push([prop, args]);
         log.push(`${table}.${prop}(${args.map((a) => JSON.stringify(a)).join(",")})`);
         return proxy;
       };
@@ -29,7 +37,7 @@ interface FakeClient {
   log: string[];
 }
 
-function fakeClient(opts: { user?: { id: string } | null; tables?: Record<string, Result | Result[]> } = {}): FakeClient {
+function fakeClient(opts: { user?: { id: string } | null; tables?: Record<string, TableResult | Result[]> } = {}): FakeClient {
   const log: string[] = [];
   const queues = new Map(Object.entries(opts.tables ?? {}).map(([k, v]) => [k, Array.isArray(v) ? [...v] : [v]]));
   return {
@@ -65,6 +73,8 @@ const { POST: cacheLookup } = await import("@/app/api/analysis/cache-lookup/rout
 const { POST: importChessCom } = await import("@/app/api/import/chesscom/route");
 const { POST: importPgn } = await import("@/app/api/import/pgn/route");
 const { POST: reviewPuzzle } = await import("@/app/api/puzzles/review/route");
+const { POST: importLink } = await import("@/app/api/import/chesscom-link/route");
+const { POST: pruneGames } = await import("@/app/api/games/prune/route");
 const chesscom = await import("@/lib/chesscom/client");
 
 const post = (body: unknown) =>
@@ -95,6 +105,8 @@ describe("unauthenticated requests get 401", () => {
     ["import/chesscom", importChessCom, { username: "bob" }],
     ["import/pgn", importPgn, { pgn: "1. e4 *" }],
     ["puzzles/review", reviewPuzzle, { puzzleId: GAME_ID, outcome: "solved", timeMs: 1000 }],
+    ["import/chesscom-link", importLink, { url: "https://www.chess.com/game/live/1" }],
+    ["games/prune", pruneGames, { count: 10 }],
   ] as const)("%s", async (_name, handler, body) => {
     const res = await handler(post(body));
     expect(res.status).toBe(401);
@@ -341,5 +353,319 @@ describe("/api/import/chesscom lease release", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).error.code).toBe("busy");
     expect(rpcNames()).toEqual(["hit_rate_limit:import_attempt", "acquire_import_lease"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Selective Chess.com import, single-game link import, prune
+// ---------------------------------------------------------------------------
+const ACCOUNT_ID = "44444444-4444-4444-8444-444444444444";
+const PGN_OK = '[Event "Live"]\n[White "bob"]\n[Black "opp"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0';
+let gameSeq = 1000;
+function ccGame(timeClass: string, endTime: number, id = gameSeq++) {
+  return {
+    url: `https://www.chess.com/game/live/${id}`,
+    pgn: PGN_OK,
+    time_control: timeClass === "daily" ? "1/86400" : timeClass === "rapid" ? "600" : timeClass === "bullet" ? "60" : "180",
+    end_time: endTime,
+    time_class: timeClass,
+    rules: "chess",
+    white: { username: "bob", rating: 1500, result: "win" },
+    black: { username: "opp", rating: 1500, result: "checkmated" },
+  };
+}
+/** "YYYY-MM" `k` calendar months before the current UTC month. k >= 2 is always sealed (>= 48 h after its end). */
+function ymAgo(k: number) {
+  const d = new Date();
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - k, 1));
+  return t.toISOString().slice(0, 7);
+}
+const endTimeIn = (ym: string, day: number) => Date.parse(`${ym}-${String(day).padStart(2, "0")}T12:00:00Z`) / 1000;
+const argsOf = (chain: Call[], method: string) => chain.find((c) => c[0] === method)?.[1];
+
+/** Admin fake for the import route: games upsert echoes ids; everything else succeeds. */
+function importAdmin() {
+  const inserted: string[] = [];
+  const client = fakeClient({
+    tables: {
+      profiles: { data: { games_quota: 1500 }, error: null },
+      chess_accounts: { data: { id: ACCOUNT_ID }, error: null },
+      archive_months: { data: [], error: null },
+      games: (chain) => {
+        const up = argsOf(chain, "upsert") as [{ platform_game_url: string }[]] | undefined;
+        if (up) {
+          inserted.push(...up[0].map((r) => r.platform_game_url));
+          return { data: up[0].map((_, i) => ({ id: `g${inserted.length + i}` })), error: null };
+        }
+        if (argsOf(chain, "in")) return { data: [], error: null }; // dedup lookup: nothing stored yet
+        return { data: null, error: null, count: 0 };
+      },
+    },
+  });
+  client.rpc.mockResolvedValue({ data: 1, error: null }); // lease slot 1; rate limits pass (truthy)
+  return { client, inserted };
+}
+const archiveUpserts = () =>
+  adminClient.log
+    .filter((l) => l.startsWith("archive_months.upsert"))
+    .map((l) => JSON.parse(l.slice("archive_months.upsert(".length, l.lastIndexOf(',{"onConflict"'))) as { year_month: string; status: string; etag: string | null });
+
+describe("/api/import/chesscom selective import", () => {
+  const OLD = ymAgo(3);
+  const NEW = ymAgo(2);
+  let inserted: string[];
+  beforeEach(() => {
+    userClient = fakeClient({ user: USER });
+    ({ client: adminClient, inserted } = importAdmin());
+    vi.mocked(chesscom.fetchPlayer).mockResolvedValue({} as never);
+    vi.mocked(chesscom.fetchArchiveMonths).mockReset().mockResolvedValue([OLD, NEW]);
+    vi.mocked(chesscom.fetchMonth).mockReset().mockImplementation(async (_u, ym) => ({
+      notModified: false,
+      etag: `W/"${ym}"`,
+      games: [ccGame("blitz", endTimeIn(ym, 3)), ccGame("rapid", endTimeIn(ym, 2)), ccGame("blitz", endTimeIn(ym, 1))],
+    }));
+  });
+
+  it("imports everything and seals both (closed) months with their ETag when unfiltered", async () => {
+    const res = await importChessCom(post({ username: "bob" }));
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ imported: 6, filtered: 0, limitReached: false, pendingMonths: [] });
+    expect(archiveUpserts().map((a) => [a.year_month, a.status, a.etag])).toEqual([
+      [NEW, "complete", `W/"${NEW}"`],
+      [OLD, "complete", `W/"${OLD}"`],
+    ]);
+  });
+
+  it("maxGames caps the import across months, newest first, and keeps the cut month partial without ETag", async () => {
+    const res = await importChessCom(post({ username: "bob", maxGames: 4 }));
+    const json = await res.json();
+    expect(json).toMatchObject({ imported: 4, limitReached: true, pendingMonths: [], beyondLimit: 2, skipped: 0 });
+    expect(inserted).toHaveLength(4);
+    expect(archiveUpserts().map((a) => [a.year_month, a.status, a.etag])).toEqual([
+      [NEW, "complete", `W/"${NEW}"`], // all 3 stored
+      [OLD, "partial", null], // only 1 of 3 stored
+    ]);
+  });
+
+  it("stops fetching once maxGames is reached (no further months, nothing pending)", async () => {
+    const res = await importChessCom(post({ username: "bob", maxGames: 2 }));
+    const json = await res.json();
+    expect(json).toMatchObject({ imported: 2, limitReached: true, pendingMonths: [] });
+    expect(chesscom.fetchMonth).toHaveBeenCalledTimes(1);
+    expect(archiveUpserts()).toEqual([expect.objectContaining({ year_month: NEW, status: "partial", etag: null })]);
+  });
+
+  it("timeClasses filters games and leaves filtered months partial with no ETag", async () => {
+    const res = await importChessCom(post({ username: "bob", timeClasses: ["rapid"] }));
+    const json = await res.json();
+    expect(json).toMatchObject({ imported: 2, filtered: 4 });
+    expect(archiveUpserts().every((a) => a.status === "partial" && a.etag === null)).toBe(true);
+    // Only rapid games reached the insert.
+    const upserts = adminClient.log.filter((l) => l.startsWith("games.upsert"));
+    expect(upserts.join()).toContain('"time_class":"rapid"');
+    expect(upserts.join()).not.toContain('"time_class":"blitz"');
+  });
+
+  it("rejects bad options", async () => {
+    for (const bad of [{ maxGames: 0 }, { maxGames: 1501 }, { timeClasses: [] }, { timeClasses: ["classical"] }]) {
+      expect((await importChessCom(post({ username: "bob", ...bad }))).status).toBe(400);
+    }
+  });
+});
+
+describe("/api/import/chesscom-link", () => {
+  const LINK_ID = 987654321;
+  const LINK = `https://www.chess.com/game/live/${LINK_ID}`;
+  let stored: { id: string } | null;
+  function setup(accounts: { id: string; username: string }[] = []) {
+    stored = null;
+    userClient = fakeClient({ user: USER });
+    adminClient = fakeClient({
+      tables: {
+        profiles: { data: { games_quota: 1500 }, error: null },
+        chess_accounts: { data: accounts, error: null },
+        games: (chain) => {
+          const up = argsOf(chain, "upsert") as [unknown[]] | undefined;
+          if (up) {
+            stored = { id: "new-game-id" };
+            return { data: [stored], error: null };
+          }
+          if (chain.some((c) => c[0] === "maybeSingle")) return { data: stored, error: null };
+          if (argsOf(chain, "in")) return { data: [], error: null };
+          return { data: null, error: null, count: 3 };
+        },
+      },
+    });
+    adminClient.rpc.mockResolvedValue({ data: 2, error: null });
+    vi.mocked(chesscom.fetchArchiveMonths).mockReset().mockResolvedValue([ymAgo(3), ymAgo(2), ymAgo(1)]);
+    vi.mocked(chesscom.fetchMonth).mockReset().mockImplementation(async (_u, ym) => ({
+      notModified: false,
+      etag: null,
+      games: ym === ymAgo(2) ? [ccGame("blitz", endTimeIn(ym, 5)), ccGame("rapid", endTimeIn(ym, 6), LINK_ID)] : [ccGame("blitz", endTimeIn(ym, 5))],
+    }));
+  }
+
+  it.each([
+    "https://evil.example/game/live/1",
+    "http://www.chess.com/game/live/1",
+    "https://www.chess.com/member/bob",
+    "https://www.chess.com.evil.example/game/live/1",
+    "https://www.chess.com/game/live/abc",
+    "javascript:alert(1)",
+  ])("400 for a non-Chess.com-game URL: %s", async (url) => {
+    setup();
+    const res = await importLink(post({ url, username: "bob" }));
+    expect(res.status).toBe(400);
+    expect(chesscom.fetchMonth).not.toHaveBeenCalled();
+    expect(adminClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("400 when no username is given and no account is linked", async () => {
+    setup([]);
+    const res = await importLink(post({ url: LINK }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toMatch(/username/);
+  });
+
+  it("finds the game in the archives (newest first), imports just that game and releases the lease", async () => {
+    setup();
+    const res = await importLink(post({ url: `${LINK}?tab=review`, username: "bob" }));
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ imported: 1, gameId: "new-game-id", duplicate: false });
+    expect(vi.mocked(chesscom.fetchMonth).mock.calls.map((c) => [c[1], c[2]])).toEqual([
+      [ymAgo(1), null],
+      [ymAgo(2), null],
+    ]);
+    const upsert = adminClient.log.find((l) => l.startsWith("games.upsert"))!;
+    expect(upsert).toContain(`"platform_game_url":"${LINK}"`);
+    expect(upsert).toContain(`"user_id":"${USER.id}"`);
+    expect(upsert.match(/"platform_game_url":"/g)).toHaveLength(1); // exactly one row
+    const names = adminClient.rpc.mock.calls.map((c) => [c[0], (c[1] as { p_bucket?: string }).p_bucket].filter(Boolean).join(":"));
+    expect(names).toEqual(["hit_rate_limit:import_attempt", "acquire_import_lease", "hit_rate_limit:import", "release_import_lease"]);
+  });
+
+  it("falls back to the linked account when no username is given", async () => {
+    setup([{ id: ACCOUNT_ID, username: "bob" }]);
+    const res = await importLink(post({ url: LINK }));
+    expect(res.status).toBe(200);
+    expect(adminClient.log.find((l) => l.startsWith("games.upsert"))).toContain(`"account_id":"${ACCOUNT_ID}"`);
+  });
+
+  it("404 when the game is not in the last 12 months, and the lease is still released", async () => {
+    setup();
+    const res = await importLink(post({ url: "https://www.chess.com/game/daily/5", username: "bob" }));
+    expect(res.status).toBe(404);
+    expect(adminClient.rpc).toHaveBeenCalledWith("release_import_lease", { p_slot: 2, p_user_id: USER.id });
+  });
+
+  it("releases the lease when Chess.com fails", async () => {
+    setup();
+    vi.mocked(chesscom.fetchMonth).mockRejectedValueOnce(new chesscom.ChessComError("upstream", "down"));
+    const res = await importLink(post({ url: LINK, username: "bob" }));
+    expect(res.status).toBe(502);
+    expect(adminClient.rpc).toHaveBeenCalledWith("release_import_lease", { p_slot: 2, p_user_id: USER.id });
+  });
+
+  it("returns the existing game without touching Chess.com when it is already imported", async () => {
+    setup();
+    stored = { id: "already" };
+    const res = await importLink(post({ url: LINK, username: "bob" }));
+    expect(await res.json()).toMatchObject({ imported: 0, gameId: "already", duplicate: true });
+    expect(chesscom.fetchArchiveMonths).not.toHaveBeenCalled();
+  });
+});
+
+describe("/api/games/prune", () => {
+  /** n oldest games (ids o0..), every third one analyzed; select honours range(). */
+  function setup(n: number) {
+    const all = Array.from({ length: n }, (_, i) => ({ id: `o${i}`, analysis_status: i % 3 === 0 ? "done" : "pending" }));
+    userClient = fakeClient({ user: USER });
+    adminClient = fakeClient({
+      tables: {
+        games: (chain) => {
+          const del = chain.some((c) => c[0] === "delete");
+          const inArgs = argsOf(chain, "in") as [string, string[]] | undefined;
+          if (del && inArgs) return { data: inArgs[1].map((id) => ({ id })), error: null };
+          const range = argsOf(chain, "range") as [number, number] | undefined;
+          if (range) return { data: all.slice(range[0], range[1] + 1), error: null };
+          if (argsOf(chain, "select")?.[1]) return { data: null, error: null, count: 42 }; // remaining count
+          return { data: [], error: null };
+        },
+        game_analysis: { data: [], error: null },
+        tactic_events: { data: [], error: null },
+        weakness_scores: { data: null, error: null },
+      },
+    });
+    adminClient.rpc.mockResolvedValue({ data: true, error: null });
+  }
+  const deletes = () => adminClient.log.filter((l) => l.startsWith("games.in("));
+
+  it.each([{ count: 0 }, { count: 1501 }, { count: 2.5 }, { count: "10" }, { count: 5, timeClass: "classical" }, {}])(
+    "400 for %j",
+    async (body) => {
+      setup(5);
+      const res = await pruneGames(post(body));
+      expect(res.status).toBe(400);
+      expect(adminClient.from).not.toHaveBeenCalled();
+    },
+  );
+
+  it("deletes exactly the oldest N of this user's games and recomputes weaknesses", async () => {
+    setup(10);
+    const res = await pruneGames(post({ count: 4 }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ deletedCount: 4, analyzedDeletedCount: 2, remainingGames: 42, insights: "updated" });
+    const log = adminClient.log.join("\n");
+    expect(log).toContain(`games.eq("user_id","${USER.id}")`);
+    expect(log).toContain(`games.order("played_at",{"ascending":true,"nullsFirst":true})`);
+    expect(log).toContain(`games.order("id",{"ascending":true})`);
+    expect(log).toContain(`games.range(0,3)`);
+    expect(deletes()).toEqual([`games.in("id",["o0","o1","o2","o3"])`]);
+    // the delete itself is scoped to the user as well
+    const delIdx = adminClient.log.indexOf("games.delete()");
+    expect(adminClient.log[delIdx + 1]).toBe(`games.eq("user_id","${USER.id}")`);
+    expect(log).toContain("weakness_scores.upsert");
+  });
+
+  it("filters by time class when asked", async () => {
+    setup(3);
+    await pruneGames(post({ count: 3, timeClass: "bullet" }));
+    expect(adminClient.log).toContain(`games.eq("time_class","bullet")`);
+  });
+
+  it("chunks the delete in batches of 200 and pages the select past 1000 rows", async () => {
+    setup(1500);
+    const res = await pruneGames(post({ count: 1450 }));
+    expect((await res.json()).deletedCount).toBe(1450);
+    const beforeDelete = adminClient.log.slice(0, adminClient.log.indexOf("games.delete()"));
+    expect(beforeDelete.filter((l) => l.startsWith("games.range("))).toEqual(["games.range(0,999)", "games.range(1000,1449)"]);
+    const sizes = deletes().map((l) => (JSON.parse(l.slice('games.in("id",'.length, -1)) as string[]).length);
+    expect(sizes).toEqual([200, 200, 200, 200, 200, 200, 200, 50]);
+  });
+
+  it("does not recompute weaknesses when no analyzed game was removed", async () => {
+    setup(10);
+    // o1 and o2 are not analyzed: page the selection to start after o0 by asking the fake for them directly.
+    const pending = [
+      { id: "o1", analysis_status: "pending" },
+      { id: "o2", analysis_status: "pending" },
+    ];
+    adminClient.from.mockImplementation((table: string) =>
+      builder(
+        (chain) => {
+          const inArgs = argsOf(chain, "in") as [string, string[]] | undefined;
+          if (chain.some((c) => c[0] === "delete") && inArgs) return { data: inArgs[1].map((id) => ({ id })), error: null };
+          if (argsOf(chain, "range")) return { data: pending, error: null };
+          return { data: null, error: null, count: 8 };
+        },
+        adminClient.log,
+        table,
+      ),
+    );
+    const res = await pruneGames(post({ count: 2 }));
+    expect(await res.json()).toMatchObject({ deletedCount: 2, analyzedDeletedCount: 0, insights: "unchanged", remainingGames: 8 });
+    expect(adminClient.log.some((l) => l.startsWith("weakness_scores") || l.startsWith("game_analysis"))).toBe(false);
   });
 });
