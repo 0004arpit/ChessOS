@@ -3,14 +3,22 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chessboard } from "react-chessboard";
-import { MOTIF_LABELS, type TacticMotif } from "@chessos/core";
-import { type TrainerPuzzle, fenAfter, judgeMove, sanOf, userColorOf } from "@/lib/puzzles/trainer";
+import type { HighlightSquare } from "@chessos/core";
+import {
+  type PuzzleTab,
+  type ReviewOutcome,
+  type TrainerPuzzle,
+  fenAfter,
+  formatLineSan,
+  judgeMove,
+  sanOf,
+  userColorOf,
+} from "@/lib/puzzles/trainer";
 
 const BOARD_PX = 520;
 const OPPONENT_DELAY_MS = 550;
 
 type Phase = "intro" | "solve" | "opponent" | "solved" | "failed";
-type Outcome = "solved" | "hint" | "failed";
 
 interface ReviewResult {
   nextDueAt: string;
@@ -18,10 +26,39 @@ interface ReviewResult {
   easeFactor: number;
 }
 
-export function PuzzleTrainer({ puzzles, due }: { puzzles: TrainerPuzzle[]; due: number }) {
+const HIGHLIGHT: Record<HighlightSquare["role"], string> = {
+  target: "inset 0 0 0 3px rgb(245,158,11)",
+  attacker: "inset 0 0 0 3px rgb(14,165,233)",
+  saved: "inset 0 0 0 3px rgb(34,197,94)",
+};
+
+const OUTCOME_LABEL: Record<ReviewOutcome, string> = { solved: "Solved", hint: "Solved with help", failed: "Failed" };
+
+function badgeOf(p: TrainerPuzzle): { text: string; cls: string } {
+  if (p.isNew) return { text: "New", cls: "bg-sky-500/20 text-sky-300" };
+  if (p.lastOutcome === "failed") return { text: "Failed", cls: "bg-red-500/20 text-red-300" };
+  if (p.lastOutcome === "hint") return { text: "Hint", cls: "bg-amber-500/20 text-amber-300" };
+  if (p.isDue) return { text: "Due", cls: "bg-sky-500/20 text-sky-300" };
+  return { text: "Solved", cls: "bg-emerald-500/20 text-emerald-300" };
+}
+
+export function PuzzleTrainer({
+  mode,
+  puzzles,
+  due,
+  motifLabels,
+}: {
+  mode: PuzzleTab;
+  puzzles: TrainerPuzzle[];
+  due: number;
+  /** Motif labels from the server (keeps @chessos/core runtime code out of the client bundle). */
+  motifLabels: Record<string, string>;
+}) {
   const [index, setIndex] = useState(0);
+  const [replayKey, setReplayKey] = useState(0);
   const [stats, setStats] = useState({ solved: 0, failed: 0 });
   const puzzle = puzzles[index];
+  const browsing = mode === "solved" || mode === "all";
 
   if (!puzzle) {
     return (
@@ -33,33 +70,78 @@ export function PuzzleTrainer({ puzzles, due }: { puzzles: TrainerPuzzle[]; due:
       </div>
     );
   }
+
   return (
-    <PuzzleBoard
-      key={puzzle.id}
-      puzzle={puzzle}
-      position={index + 1}
-      total={puzzles.length}
-      due={Math.max(0, due - index)}
-      onDone={(o) => setStats((s) => (o === "failed" ? { ...s, failed: s.failed + 1 } : { ...s, solved: s.solved + 1 }))}
-      onNext={() => setIndex((i) => i + 1)}
-    />
+    <div className="space-y-6">
+      <PuzzleBoard
+        key={`${puzzle.id}:${replayKey}`}
+        puzzle={puzzle}
+        practiceMode={mode === "solved" || !puzzle.isDue}
+        position={index + 1}
+        total={puzzles.length}
+        due={mode === "due" ? Math.max(0, due - index) : due}
+        motifLabels={motifLabels}
+        onDone={(o) => setStats((s) => (o === "failed" ? { ...s, failed: s.failed + 1 } : { ...s, solved: s.solved + 1 }))}
+        onNext={() => setIndex((i) => i + 1)}
+        onReplay={() => setReplayKey((k) => k + 1)}
+      />
+      {browsing && (
+        <ol className="max-h-80 divide-y divide-neutral-800 overflow-y-auto rounded-lg border border-neutral-800 text-sm" data-testid="puzzle-picker">
+          {puzzles.map((p, i) => {
+            const b = badgeOf(p);
+            const label = p.motif ? (motifLabels[p.motif] ?? p.motif) : "Mistake";
+            const date = (p.lastReviewAt ?? p.playedAt)?.slice(0, 10);
+            return (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIndex(i);
+                    setReplayKey(0);
+                  }}
+                  className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-neutral-900 ${i === index ? "bg-sky-500/10" : ""}`}
+                  aria-current={i === index ? "true" : undefined}
+                  data-testid="picker-item"
+                >
+                  <span className="w-8 text-xs text-neutral-500">{i + 1}.</span>
+                  <span className="w-36 truncate">vs {p.opponent ?? "Game"}</span>
+                  <span className="min-w-0 flex-1 truncate text-neutral-400">{label}</span>
+                  <span className={`rounded px-1.5 text-xs ${b.cls}`}>{b.text}</span>
+                  <span className="w-12 text-right text-xs tabular-nums text-neutral-500">
+                    {p.winSwing !== null ? `−${p.winSwing.toFixed(0)}%` : ""}
+                  </span>
+                  <span className="w-20 text-right text-xs text-neutral-500">{date ?? ""}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
   );
 }
 
 function PuzzleBoard({
   puzzle,
+  practiceMode,
   position,
   total,
   due,
+  motifLabels,
   onDone,
   onNext,
+  onReplay,
 }: {
   puzzle: TrainerPuzzle;
+  /** Replaying a puzzle that isn't due: nothing is recorded, the SM-2 schedule never changes. */
+  practiceMode: boolean;
   position: number;
   total: number;
   due: number;
-  onDone: (o: Outcome) => void;
+  motifLabels: Record<string, string>;
+  onDone: (o: ReviewOutcome) => void;
   onNext: () => void;
+  onReplay: () => void;
 }) {
   const color = userColorOf(puzzle.fen, puzzle.setupMove);
   const colorChar = color === "white" ? "w" : "b";
@@ -76,6 +158,7 @@ function PuzzleBoard({
   const [hinted, setHinted] = useState(false);
   const [review, setReview] = useState<ReviewResult | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [showExplanation, setShowExplanation] = useState(false);
 
   const timers = useRef<number[]>([]);
   const recorded = useRef(false);
@@ -101,12 +184,14 @@ function PuzzleBoard({
   }, [puzzle.setupMove, userStart]);
 
   /** The attempt being saved: kept so "Retry save" resends the same outcome and time. */
-  const attempt = useRef<{ outcome: Outcome; timeMs: number } | null>(null);
+  const attempt = useRef<{ outcome: ReviewOutcome; timeMs: number } | null>(null);
   const counted = useRef(false);
   const [saving, setSaving] = useState(false);
 
   const record = useCallback(
-    async (outcome: Outcome) => {
+    async (outcome: ReviewOutcome) => {
+      // Practice mode is read-only: no tally, no POST, so puzzle_reviews is never touched.
+      if (practiceMode) return;
       if (recorded.current) return;
       recorded.current = true;
       attempt.current ??= { outcome, timeMs: Math.min(3_600_000, Math.max(0, Date.now() - startedAt.current)) };
@@ -135,7 +220,7 @@ function PuzzleBoard({
       }
       setSaving(false);
     },
-    [onDone, puzzle.id],
+    [onDone, practiceMode, puzzle.id],
   );
 
   function retrySave() {
@@ -220,17 +305,24 @@ function PuzzleBoard({
     setSelected(own && selected !== square ? square : null);
   }
 
+  const finished = phase === "solved" || phase === "failed";
+  // No spoilers during a live due attempt; practice mode may reveal it at any time.
+  const explanationVisible = finished || (practiceMode && showExplanation);
+  const exp = puzzle.explanation;
+
   const squareStyles: Record<string, React.CSSProperties> = {};
   if (lastMove) {
     for (const s of [lastMove.slice(0, 2), lastMove.slice(2, 4)]) squareStyles[s] = { background: "rgba(250,204,21,0.35)" };
   }
-  if (selected) squareStyles[selected] = { background: "rgba(56,189,248,0.45)" };
+  if (explanationVisible && !wrong) {
+    for (const h of exp.highlightSquares) squareStyles[h.square] = { ...squareStyles[h.square], boxShadow: HIGHLIGHT[h.role] };
+  }
+  if (selected) squareStyles[selected] = { ...squareStyles[selected], background: "rgba(56,189,248,0.45)" };
   if (hintSquare) squareStyles[hintSquare] = { background: "rgba(34,197,94,0.55)", boxShadow: "inset 0 0 0 3px rgb(34,197,94)" };
   if (wrong) squareStyles[wrong] = { background: "rgba(239,68,68,0.6)" };
 
-  const motifLabel = puzzle.motif && puzzle.motif in MOTIF_LABELS ? MOTIF_LABELS[puzzle.motif as TacticMotif] : null;
+  const motifLabel = puzzle.motif ? (motifLabels[puzzle.motif] ?? null) : null;
   const playedSan = puzzle.playedMove ? sanOf(userStart, puzzle.playedMove) : null;
-  const finished = phase === "solved" || phase === "failed";
   const btn = "rounded border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-40";
 
   return (
@@ -262,6 +354,21 @@ function PuzzleBoard({
           <span data-testid="puzzle-due">Due: {due}</span>
         </div>
 
+        {practiceMode && (
+          <div className="space-y-1 rounded-lg border border-emerald-700/40 bg-emerald-500/5 px-3 py-2 text-xs">
+            <span className="font-medium text-emerald-300" data-testid="practice-badge">
+              Practice mode · schedule unchanged
+            </span>
+            {(puzzle.lastOutcome || puzzle.reps > 0 || puzzle.nextDueAt) && (
+              <p className="text-neutral-400" data-testid="review-history">
+                {puzzle.lastOutcome && `Last: ${OUTCOME_LABEL[puzzle.lastOutcome]}`}
+                {` · Streak: ${puzzle.reps}`}
+                {puzzle.nextDueAt && ` · Next due: ${puzzle.nextDueAt.slice(0, 10)}`}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="space-y-1 rounded-lg border border-neutral-800 p-4">
           <p className="text-lg font-semibold" data-testid="puzzle-prompt">
             {phase === "intro"
@@ -289,15 +396,39 @@ function PuzzleBoard({
               ✓ Solved{mistakes > 0 || hinted ? " (with help)" : ""}!
             </span>
           )}
-          {phase === "failed" && <span className="text-orange-400">Solution shown. This puzzle comes back tomorrow.</span>}
+          {phase === "failed" && (
+            <span className="text-orange-400">
+              {practiceMode ? "Solution shown." : "Solution shown. This puzzle comes back tomorrow."}
+            </span>
+          )}
         </div>
 
-        {finished && review && (
+        {explanationVisible && (
+          <div className="space-y-2 rounded-lg border border-sky-800/50 bg-sky-500/5 p-4 text-sm" data-testid="puzzle-explanation">
+            <p className="text-xs uppercase tracking-wide text-sky-300">Why this move?</p>
+            <p className="font-semibold" data-testid="explanation-headline">
+              {exp.headline}
+            </p>
+            <p className="text-neutral-300">{exp.whyBest}</p>
+            {exp.whyPlayedWasBad && (
+              <p className="text-neutral-400" data-testid="explanation-played">
+                Why {playedSan ?? "your move"} missed: {exp.whyPlayedWasBad}
+              </p>
+            )}
+            {exp.lineSan.length > 0 && (
+              <p className="font-mono text-xs text-neutral-300" data-testid="explanation-line">
+                {formatLineSan(userStart, exp.lineSan)}
+              </p>
+            )}
+          </div>
+        )}
+
+        {!practiceMode && finished && review && (
           <p className="text-xs text-neutral-500" data-testid="puzzle-review">
             {`Next review in ${review.intervalDays} day${review.intervalDays === 1 ? "" : "s"} (${review.nextDueAt.slice(0, 10)}).`}
           </p>
         )}
-        {reviewError && !review && (
+        {!practiceMode && reviewError && !review && (
           <div className="flex items-center gap-3 text-xs" data-testid="puzzle-review-error">
             <span className="text-red-400">{reviewError}</span>
             <button
@@ -321,16 +452,28 @@ function PuzzleBoard({
               <button type="button" className={btn} onClick={showSolution} disabled={phase !== "solve"}>
                 Show solution
               </button>
+              {practiceMode && phase === "solve" && (
+                <button type="button" className={btn} onClick={() => setShowExplanation((v) => !v)} data-testid="show-explanation">
+                  {showExplanation ? "Hide explanation" : "Show explanation"}
+                </button>
+              )}
             </>
           ) : (
-            <button
-              type="button"
-              onClick={onNext}
-              className="rounded bg-sky-600 px-4 py-1.5 text-sm font-medium hover:bg-sky-500"
-              data-testid="next-puzzle"
-            >
-              Next puzzle →
-            </button>
+            <>
+              {practiceMode && (
+                <button type="button" className={btn} onClick={onReplay} data-testid="replay-puzzle">
+                  Replay
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onNext}
+                className="rounded bg-sky-600 px-4 py-1.5 text-sm font-medium hover:bg-sky-500"
+                data-testid="next-puzzle"
+              >
+                Next puzzle →
+              </button>
+            </>
           )}
           <Link
             href={`/games/${puzzle.gameId}?ply=${puzzle.ply - 1}`}

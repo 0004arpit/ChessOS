@@ -1,5 +1,17 @@
 import { Chess } from "chess.js";
-import { uciMove } from "@chessos/core";
+import type { PuzzleExplanation } from "@chessos/core";
+
+export type PuzzleStatus = "due" | "solved" | "failed";
+export type ReviewOutcome = "solved" | "hint" | "failed";
+export type PuzzleTab = "due" | "solved" | "all";
+
+/**
+ * chess.js move object for a UCI string. A local copy of core's `uciMove`, so this client module
+ * pulls no runtime code from @chessos/core (keeps the detector/explanation engine out of the bundle).
+ */
+export function uciMove(uci: string): { from: string; to: string; promotion?: string } {
+  return uci.length > 4 ? { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]! } : { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+}
 
 /** Puzzle as the trainer gets it from the server page. */
 export interface TrainerPuzzle {
@@ -15,6 +27,37 @@ export interface TrainerPuzzle {
   winSwing: number | null;
   /** Never reviewed before. */
   isNew: boolean;
+  /** Due for review now (never reviewed, or due_at <= now). */
+  isDue: boolean;
+  status: PuzzleStatus;
+  lastOutcome: ReviewOutcome | null;
+  reps: number;
+  nextDueAt: string | null;
+  lastReviewAt: string | null;
+  opponent: string | null;
+  playedAt: string | null;
+  /** Computed on the server (explainPuzzle) and serialized into the page props. */
+  explanation: PuzzleExplanation;
+}
+
+/**
+ * Numbers a SAN line from the position before the user's move:
+ * "1. Nxf7+ Ke7 2. Nxh8" (White to move) or "12...Qxf2# 13. Rxf2" (Black to move).
+ */
+export function formatLineSan(fenBeforeUserMove: string, lineSan: readonly string[]): string {
+  const parts = fenBeforeUserMove.trim().split(/\s+/);
+  const parsed = Number.parseInt(parts[5] ?? "", 10);
+  let n = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  let side: "w" | "b" = parts[1] === "b" ? "b" : "w";
+  const out: string[] = [];
+  lineSan.forEach((san, i) => {
+    if (side === "w") out.push(`${n}. ${san}`);
+    else if (i === 0) out.push(`${n}...${san}`);
+    else out.push(san);
+    if (side === "b") n++;
+    side = side === "w" ? "b" : "w";
+  });
+  return out.join(" ");
 }
 
 /** The side the user plays: the side to move after the (optional) setup move. */

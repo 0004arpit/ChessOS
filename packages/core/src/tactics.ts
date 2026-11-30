@@ -66,7 +66,7 @@ export interface TacticEvent {
 // Board helpers (square index = rank * 8 + file, a1 = 0, h8 = 63)
 // ---------------------------------------------------------------------------
 
-type PieceType = "p" | "n" | "b" | "r" | "q" | "k";
+export type PieceType = "p" | "n" | "b" | "r" | "q" | "k";
 interface Piece {
   type: PieceType;
   color: Side;
@@ -74,9 +74,15 @@ interface Piece {
 type Board = (Piece | null)[];
 
 
-const sq = (name: string) => (name.charCodeAt(1) - 49) * 8 + (name.charCodeAt(0) - 97);
-const fileOf = (s: number) => s & 7;
-const rankOf = (s: number) => s >> 3;
+/** Square index (a1 = 0, h8 = 63) of an algebraic square name. */
+export const sq = (name: string) => (name.charCodeAt(1) - 49) * 8 + (name.charCodeAt(0) - 97);
+export const fileOf = (s: number) => s & 7;
+export const rankOf = (s: number) => s >> 3;
+/** Algebraic name ("e4") of a square index. */
+export const sqName = (s: number) => `${String.fromCharCode(97 + fileOf(s))}${rankOf(s) + 1}`;
+
+const PIECE_NAMES: Record<PieceType, string> = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+export const pieceName = (t: PieceType): string => PIECE_NAMES[t];
 
 export function boardFromFen(fen: string): Board {
   const board: Board = new Array(64).fill(null);
@@ -152,7 +158,8 @@ export function attackersOf(board: Board, target: number, by: Side): number[] {
   return out;
 }
 
-function play(fen: string, uci: string): { fen: string; chess: Chess; captured: PieceType | null; piece: PieceType } | null {
+/** Plays a UCI move with chess.js; null if illegal. `piece` is the promoted piece for promotions. */
+export function play(fen: string, uci: string): { fen: string; chess: Chess; captured: PieceType | null; piece: PieceType } | null {
   try {
     const c = new Chess(fen);
     const m = c.move(uciMove(uci));
@@ -167,7 +174,7 @@ export function uciMove(uci: string): { from: string; to: string; promotion?: st
   return uci.length > 4 ? { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]! } : { from: uci.slice(0, 2), to: uci.slice(2, 4) };
 }
 
-const other = (s: Side): Side => (s === "w" ? "b" : "w");
+export const other = (s: Side): Side => (s === "w" ? "b" : "w");
 
 // ---------------------------------------------------------------------------
 // Static exchange evaluation
@@ -254,6 +261,36 @@ export function seeOnSquare(board: readonly (Piece | null)[], square: number, by
 /** Net SEE gain (cp) a capture must reach to count as winning a "hanging" piece. */
 export const HANGING_GAIN = 250;
 
+// ---------------------------------------------------------------------------
+// Structured details (shared by the boolean detectors and the explanation engine)
+// ---------------------------------------------------------------------------
+
+export interface CaptureDetail {
+  capturedPiece: PieceType;
+  targetSquare: string;
+  /** Nothing of the victim's side attacks the square after the capture (x-rays included). */
+  isUndefended: boolean;
+  /** Net material after all recaptures (SEE), centipawns for the capturing side. */
+  seeGainCp: number;
+  promotionPiece?: PieceType;
+}
+
+/** Details of a legal capturing move (including en passant), or null for a non-capture / illegal move. */
+export function findCaptureDetail(fen: string, uci: string): CaptureDetail | null {
+  const res = play(fen, uci);
+  if (!res || !res.captured) return null;
+  const toIdx = sq(uci.slice(2, 4));
+  const enemySide = res.chess.turn() as Side;
+  const detail: CaptureDetail = {
+    capturedPiece: res.captured,
+    targetSquare: uci.slice(2, 4),
+    isUndefended: attackersOf(boardFromFen(res.fen), toIdx, enemySide).length === 0,
+    seeGainCp: see(fen, uci),
+  };
+  if (uci.length > 4 && res.piece !== "p") detail.promotionPiece = res.piece;
+  return detail;
+}
+
 /**
  * The move `uci` (by the side to move in `fen`) captures an UNDEFENDED knight or bigger (nothing of
  * the victim's side can recapture, x-rays included) and comes out at least HANGING_GAIN ahead (SEE).
@@ -266,10 +303,21 @@ export function winsHangingPiece(fen: string, uci: string): boolean {
   const victim = before[sq(uci.slice(2, 4))];
   if (!mover || !victim || victim.color === mover.color || victim.type === "k") return false;
   if (SEE_VALUE[victim.type] < SEE_VALUE.n) return false;
-  const res = play(fen, uci); // must be legal
-  if (!res) return false;
-  if (attackersOf(boardFromFen(res.fen), sq(uci.slice(2, 4)), victim.color).length > 0) return false;
-  return see(fen, uci) >= HANGING_GAIN;
+  const d = findCaptureDetail(fen, uci);
+  return d !== null && d.isUndefended && d.seeGainCp >= HANGING_GAIN;
+}
+
+export interface ForkTarget {
+  piece: PieceType;
+  square: string;
+  isKing: boolean;
+}
+
+export interface ForkDetail {
+  forkerPiece: PieceType;
+  forkerSquare: string;
+  /** King first, then by descending value, then by square name. */
+  targets: ForkTarget[];
 }
 
 /**
@@ -277,23 +325,43 @@ export function winsHangingPiece(fen: string, uci: string): boolean {
  * bigger) it could take with a positive SEE. The forking piece itself must be safe: the enemy
  * can't win material by capturing it (SEE), which removes "forks" by a piece that is simply lost.
  */
-export function createsFork(fen: string, uci: string): boolean {
+export function findForkDetail(fen: string, uci: string): ForkDetail | null {
   const res = play(fen, uci);
-  if (!res) return false;
+  if (!res) return null;
   const board = boardFromFen(res.fen);
   const to = sq(uci.slice(2, 4));
   const attacker = board[to];
-  if (!attacker) return false;
+  if (!attacker) return null;
   const enemy = other(attacker.color);
-  if (seeOnSquare(board, to, enemy) > 0) return false;
-  const targets = attacksFrom(board, to).filter((s) => {
+  if (seeOnSquare(board, to, enemy) > 0) return null;
+  const targets: ForkTarget[] = [];
+  for (const s of attacksFrom(board, to)) {
     const t = board[s];
-    if (!t || t.color !== enemy) return false;
-    if (t.type === "k") return true;
-    if (SEE_VALUE[t.type] < SEE_VALUE.n) return false;
-    return seeMove(board, to, s) > 0;
-  });
-  return targets.length >= 2;
+    if (!t || t.color !== enemy) continue;
+    if (t.type === "k" || (SEE_VALUE[t.type] >= SEE_VALUE.n && seeMove(board, to, s) > 0)) {
+      targets.push({ piece: t.type, square: sqName(s), isKing: t.type === "k" });
+    }
+  }
+  if (targets.length < 2) return null;
+  targets.sort(
+    (a, b) =>
+      Number(b.isKing) - Number(a.isKing) || SEE_VALUE[b.piece] - SEE_VALUE[a.piece] || a.square.localeCompare(b.square),
+  );
+  return { forkerPiece: attacker.type, forkerSquare: sqName(to), targets };
+}
+
+export function createsFork(fen: string, uci: string): boolean {
+  return findForkDetail(fen, uci) !== null;
+}
+
+export interface PinOrSkewerDetail {
+  kind: "pin" | "skewer";
+  sliderPiece: PieceType;
+  sliderSquare: string;
+  frontPiece: PieceType;
+  frontSquare: string;
+  backPiece: PieceType;
+  backSquare: string;
 }
 
 /**
@@ -304,15 +372,15 @@ export function createsFork(fen: string, uci: string): boolean {
  *   skewer = the front piece is the king or queen, and once it steps aside the piece behind
  *            (knight or bigger) can be taken with a positive SEE.
  */
-export function createsPinOrSkewer(fen: string, uci: string): boolean {
+export function findPinOrSkewerDetail(fen: string, uci: string): PinOrSkewerDetail | null {
   const res = play(fen, uci);
-  if (!res) return false;
+  if (!res) return null;
   const board = boardFromFen(res.fen);
   const from = sq(uci.slice(2, 4));
   const slider = board[from];
-  if (!slider || !["b", "r", "q"].includes(slider.type)) return false;
+  if (!slider || !["b", "r", "q"].includes(slider.type)) return null;
   const enemy = other(slider.color);
-  if (seeOnSquare(board, from, enemy) > 0) return false;
+  if (seeOnSquare(board, from, enemy) > 0) return null;
   for (const [df, dr] of slideDirs(slider.type)) {
     let f = fileOf(from) + df;
     let r = rankOf(from) + dr;
@@ -332,15 +400,89 @@ export function createsPinOrSkewer(fen: string, uci: string): boolean {
     const back = board[bs]!;
     const fv = SEE_VALUE[front.type];
     const bv = SEE_VALUE[back.type];
+    const detail = (kind: "pin" | "skewer"): PinOrSkewerDetail => ({
+      kind,
+      sliderPiece: slider.type,
+      sliderSquare: sqName(from),
+      frontPiece: front.type,
+      frontSquare: sqName(fs),
+      backPiece: back.type,
+      backSquare: sqName(bs),
+    });
     const pin = front.type !== "k" && fv >= SEE_VALUE.n && (back.type === "k" || (bv > fv && bv >= SEE_VALUE.r));
-    if (pin) return true;
+    if (pin) return detail("pin");
     if ((front.type === "k" || front.type === "q") && bv >= SEE_VALUE.n && bv < fv) {
       const stepped = board.slice();
       stepped[fs] = null;
-      if (seeMove(stepped, from, bs) > 0) return true; // skewer
+      if (seeMove(stepped, from, bs) > 0) return detail("skewer");
     }
   }
-  return false;
+  return null;
+}
+
+export function createsPinOrSkewer(fen: string, uci: string): boolean {
+  return findPinOrSkewerDetail(fen, uci) !== null;
+}
+
+/** A threat worth reacting to (cp the enemy would win on a square). */
+export const THREAT_SEE_MIN = 150;
+
+export interface DefensiveDetail {
+  kind: "escapes_check" | "saves_piece" | "defends_piece";
+  piece: PieceType;
+  fromSquare: string;
+  toSquare: string;
+  savedPiece?: PieceType;
+  savedSquare?: string;
+}
+
+/**
+ * Why a quiet-looking move is defensive, in priority order: it gets out of check; it moves a
+ * threatened piece (not a pawn or king) to a safe square; or, landing safely itself, it removes
+ * the threat to the most valuable other piece that was en prise.
+ */
+export function findDefensiveDetail(fen: string, uci: string): DefensiveDetail | null {
+  const res = play(fen, uci);
+  if (!res) return null;
+  const chessBefore = new Chess(fen);
+  const fromSquare = uci.slice(0, 2);
+  const toSquare = uci.slice(2, 4);
+  if (chessBefore.inCheck()) return { kind: "escapes_check", piece: res.piece, fromSquare, toSquare };
+
+  const enemy = res.chess.turn() as Side;
+  const boardBefore = boardFromFen(fen);
+  const boardAfter = boardFromFen(res.fen);
+  const fromIdx = sq(fromSquare);
+  const toIdx = sq(toSquare);
+  const moverBefore = boardBefore[fromIdx];
+  if (
+    moverBefore &&
+    moverBefore.type !== "p" &&
+    moverBefore.type !== "k" &&
+    seeOnSquare(boardBefore, fromIdx, enemy) >= THREAT_SEE_MIN &&
+    seeOnSquare(boardAfter, toIdx, enemy) <= 0
+  ) {
+    return { kind: "saves_piece", piece: moverBefore.type, fromSquare, toSquare };
+  }
+
+  if (seeOnSquare(boardAfter, toIdx, enemy) > 0) return null; // the moved piece walks into trouble
+  let best = -1;
+  for (let s = 0; s < 64; s++) {
+    if (s === fromIdx) continue;
+    const p = boardBefore[s];
+    if (!p || p.color === enemy || p.type === "p" || p.type === "k") continue;
+    if (seeOnSquare(boardBefore, s, enemy) < THREAT_SEE_MIN || seeOnSquare(boardAfter, s, enemy) > 0) continue;
+    if (best < 0 || SEE_VALUE[p.type] > SEE_VALUE[boardBefore[best]!.type]) best = s;
+  }
+  if (best < 0) return null;
+  return {
+    kind: "defends_piece",
+    piece: res.piece,
+    fromSquare,
+    toSquare,
+    savedPiece: boardBefore[best]!.type,
+    savedSquare: sqName(best),
+  };
 }
 
 /** `uci` mates, with a rook or queen landing on the defender's back rank. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fenAfter, judgeMove, sanOf, userColorOf } from "./trainer";
+import { fenAfter, formatLineSan, judgeMove, sanOf, userColorOf } from "./trainer";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -35,5 +35,22 @@ describe("puzzle trainer helpers", () => {
     expect(fenAfter(START, ["e2e4", "e7e5"]).split(" ")[0]).toBe("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR");
     expect(sanOf(START, "g1f3")).toBe("Nf3");
     expect(sanOf(START, "a1a8")).toBe("a1a8");
+  });
+});
+
+describe("formatLineSan", () => {
+  it("numbers a line starting with White", () => {
+    expect(formatLineSan(START, ["Nxf7+", "Ke7", "Nxh8"])).toBe("1. Nxf7+ Ke7 2. Nxh8");
+  });
+
+  it("numbers a line starting with Black, using the FEN's move number", () => {
+    expect(formatLineSan("4k3/8/8/8/8/8/8/4K3 b - - 0 12", ["Qxf2#"])).toBe("12...Qxf2#");
+    expect(formatLineSan("4k3/8/8/8/8/8/8/4K3 b - - 0 12", ["Qxf2+", "Rxf2", "Re1#"])).toBe("12...Qxf2+ 13. Rxf2 Re1#");
+  });
+
+  it("defaults to move 1 for a missing or bad move number, and handles an empty line", () => {
+    expect(formatLineSan("4k3/8/8/8/8/8/8/4K3 b - -", ["Kd7"])).toBe("1...Kd7");
+    expect(formatLineSan("4k3/8/8/8/8/8/8/4K3 w - - 0 x", ["Kd2", "Kd7"])).toBe("1. Kd2 Kd7");
+    expect(formatLineSan(START, [])).toBe("");
   });
 });
