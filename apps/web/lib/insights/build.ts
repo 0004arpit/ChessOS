@@ -33,6 +33,7 @@ export interface InsightWeakness {
   opportunities: number;
   misses: number;
   events: number;
+  found: number;
   severity: number | null;
   shrunk_score: number | null;
   confidence: "low" | "medium" | "high";
@@ -66,6 +67,7 @@ export interface Insights {
     games: number;
     opportunities: number;
     events: number;
+    found: number;
     severity: number | null;
     score: number | null;
     confidence: InsightWeakness["confidence"];
@@ -132,7 +134,7 @@ export function buildInsights(input: {
   const examplesByMotif = new Map<TacticMotif, Example[]>();
   for (const e of input.events) {
     const g = gameById.get(e.game_id);
-    if (!g) continue;
+    if (!g || e.role === "found") continue; // examples show mistakes, not successes
     const list = examplesByMotif.get(e.motif) ?? [];
     list.push({
       gameId: e.game_id,
@@ -153,6 +155,7 @@ export function buildInsights(input: {
       games: w.misses,
       opportunities: w.opportunities,
       events: w.events,
+      found: w.found,
       severity: w.severity,
       score: w.shrunk_score,
       confidence: w.confidence,

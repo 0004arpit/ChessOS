@@ -1,7 +1,7 @@
-import { detectTactics } from "@chessos/core";
+import { detectTactics, extractPuzzles } from "@chessos/core";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
 import { fenKey } from "@/lib/analysis/fen";
-import { recomputeWeaknesses, replaceTacticEvents } from "@/lib/analysis/insights-store";
+import { recomputeWeaknesses, replaceGamePuzzles, replaceTacticEvents } from "@/lib/analysis/insights-store";
 import { replayPgn } from "@/lib/analysis/positions";
 import { analysisSubmissionSchema, validateSubmission } from "@/lib/analysis/submission";
 import { summaryFromReport } from "@/lib/analysis/summary";
@@ -99,21 +99,28 @@ export async function POST(request: Request) {
     .upsert([...cacheRows.values()], { onConflict: "owner_id,fen_key,engine_id,depth" });
   if (cacheErr) console.warn("[analysis/save] position_cache upsert failed:", cacheErr.message);
 
-  // Tactic events for the user's own moves, then the user's whole weakness profile.
-  // The analysis itself is already saved: a failure here is logged and reported, not fatal,
-  // and the next save of any game recomputes the profile from scratch.
+  // Tactic events for the user's own moves, the user's whole weakness profile, and puzzles from
+  // the user's mistakes. The analysis itself is already saved: a failure here is logged and
+  // reported, not fatal, and the next save of any game recomputes the profile from scratch.
+  // PVs come from the client: extractPuzzles keeps only the legal prefix (chess.js).
   let insights: "updated" | "failed" = "updated";
+  let puzzles = 0;
   try {
-    const events = detectTactics({
+    const side = game.user_color === "white" ? "w" : "b";
+    const detectInput = {
       fens: positions.map((p) => p.fen),
       playedMoves: positions.slice(1).map((p) => p.uci!),
       evals,
       bestMoves,
       plies: report.plies,
-      side: game.user_color === "white" ? "w" : "b",
-    });
+      side,
+    } as const;
+    const events = detectTactics(detectInput);
     await replaceTacticEvents(admin, userId, game.id, events);
     await recomputeWeaknesses(admin, userId);
+    const candidates = extractPuzzles({ ...detectInput, pvs: sub.pvs, events });
+    await replaceGamePuzzles(admin, userId, game.id, candidates);
+    puzzles = candidates.length;
   } catch (err) {
     insights = "failed";
     console.error("[analysis/save] insights update failed:", err instanceof Error ? err.message : err);
@@ -121,6 +128,7 @@ export async function POST(request: Request) {
 
   return ok({
     insights,
+    puzzles,
     analysis: {
       engineId: row.engine_id,
       depth: row.depth,

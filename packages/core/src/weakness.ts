@@ -2,11 +2,12 @@
  * Weakness profile math (project plan, "Weakness score").
  *
  * Unit of opportunity = one analyzed game of the user. A game counts as a miss for a motif when
- * the detector found at least one event of that motif in it. Each game is weighted by its age
- * (60-day half-life), then the miss rate is pulled toward a 25% prior (alpha = 2, beta = 6) so a
+ * the detector found at least one "missed" or "allowed" event of that motif in it. "found" events
+ * (the user executed the tactic) never count as misses; they are reported separately.
+ * Each game is weighted by its age (60-day half-life), then the miss rate is pulled toward a 25% prior (alpha = 2, beta = 6) so a
  * handful of games can't produce an extreme score. Confidence comes from the weighted game count.
  */
-import { TACTIC_MOTIFS, type TacticMotif } from "./tactics";
+import { TACTIC_MOTIFS, type TacticMotif, type TacticRole } from "./tactics";
 
 export const HALF_LIFE_DAYS = 60;
 export const PRIOR_ALPHA = 2;
@@ -23,6 +24,8 @@ export interface WeaknessGame {
 export interface WeaknessEventInput {
   gameId: string;
   motif: TacticMotif;
+  /** Defaults to "missed" (pre-v2 callers). */
+  role?: TacticRole;
   /** Win% swing of the event (0-100). */
   evalSwing: number;
 }
@@ -31,10 +34,12 @@ export interface WeaknessScore {
   motif: TacticMotif;
   /** Analyzed games. */
   opportunities: number;
-  /** Games with at least one event of this motif. */
+  /** Games with at least one missed / allowed event of this motif. */
   misses: number;
-  /** Total events of this motif. */
+  /** Total missed + allowed events of this motif. */
   events: number;
+  /** Times the user played this motif themselves (role "found"). */
+  found: number;
   /** Mean win% swing of the events, or null when there are none. */
   severity: number | null;
   /** Age-weighted miss rate (0-1), null without games. */
@@ -67,7 +72,8 @@ export function aggregateWeaknesses(
   const totalW = [...weights.values()].reduce((a, b) => a + b, 0);
 
   return TACTIC_MOTIFS.map((motif) => {
-    const mine = events.filter((e) => e.motif === motif && weights.has(e.gameId));
+    const ofMotif = events.filter((e) => e.motif === motif && weights.has(e.gameId));
+    const mine = ofMotif.filter((e) => (e.role ?? "missed") !== "found");
     const hitGames = new Set(mine.map((e) => e.gameId));
     const missW = [...hitGames].reduce((a, id) => a + weights.get(id)!, 0);
     const has = games.length > 0;
@@ -76,6 +82,7 @@ export function aggregateWeaknesses(
       opportunities: games.length,
       misses: hitGames.size,
       events: mine.length,
+      found: ofMotif.length - mine.length,
       severity: mine.length ? round2(mine.reduce((a, e) => a + e.evalSwing, 0) / mine.length) : null,
       decayedRate: has && totalW > 0 ? round4(missW / totalW) : has ? 0 : null,
       shrunkScore: has ? round4((missW + PRIOR_ALPHA) / (totalW + PRIOR_ALPHA + PRIOR_BETA)) : null,

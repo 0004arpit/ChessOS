@@ -51,4 +51,17 @@ describe("weakness math", () => {
     expect(confidenceFor(30)).toBe("medium");
     expect(confidenceFor(30.1)).toBe("high");
   });
+
+  it("counts found events separately: they never raise the miss rate", () => {
+    const games = [{ gameId: "g0", playedAt: daysAgo(0) }, { gameId: "g1", playedAt: daysAgo(0) }];
+    const events = [
+      { gameId: "g0", motif: "fork_or_double_attack" as const, role: "found" as const, evalSwing: 40 },
+      { gameId: "g1", motif: "fork_or_double_attack" as const, role: "found" as const, evalSwing: 20 },
+      { gameId: "g1", motif: "fork_or_double_attack" as const, role: "allowed" as const, evalSwing: 30 },
+    ];
+    const fork = aggregateWeaknesses(games, events, NOW).find((x) => x.motif === "fork_or_double_attack")!;
+    expect(fork).toMatchObject({ opportunities: 2, misses: 1, events: 1, found: 2, severity: 30, decayedRate: 0.5 });
+    const onlyFound = aggregateWeaknesses(games, events.slice(0, 2), NOW).find((x) => x.motif === "fork_or_double_attack")!;
+    expect(onlyFound).toMatchObject({ misses: 0, events: 0, found: 2, severity: null, decayedRate: 0 });
+  });
 });

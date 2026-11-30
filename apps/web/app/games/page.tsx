@@ -70,6 +70,9 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
           <Link href="/insights" className="text-sky-400 hover:underline" data-testid="insights-link">
             Insights
           </Link>
+          <Link href="/puzzles" className="text-sky-400 hover:underline" data-testid="puzzles-link">
+            Puzzles
+          </Link>
           <Link href="/dashboard" className="text-sky-400 hover:underline">
             Dashboard
           </Link>

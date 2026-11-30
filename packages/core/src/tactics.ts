@@ -1,16 +1,18 @@
 /**
- * Deterministic tactic / weakness detector (v1).
+ * Deterministic tactic / weakness detector (v2).
  *
- * Runs on the user's own inaccuracies, mistakes and blunders only. For each one it looks at:
+ * For the user's inaccuracies, mistakes and blunders it looks at:
  *   - the position before the move, the move played and the engine's best move there,
  *   - the position after the move and the engine's best reply (the opponent's punishment),
- *   - the eval swing.
+ *   - the eval swing,
  * and labels at most one tactical motif (first match wins, in the order below) plus at most one
- * phase motif. Roles: "missed" = you had it and didn't play it; "allowed" = your move gave it to
- * the opponent.
+ * phase motif. For the user's best / excellent moves it labels tactics the user executed.
+ * Roles: "found" = you played it; "missed" = you had it and didn't play it; "allowed" = your move
+ * gave it to the opponent.
  *
- * This is the simple day-5 version: material checks are static (attacked / defended / piece
- * values), not a full SEE. Precision is measured later against the Lichess puzzle set.
+ * Material questions ("is this piece really hanging?", "can the forking piece just be taken?")
+ * are answered with a static exchange evaluation (SEE) that re-scans attackers after every
+ * capture, so x-rays and batteries count. Precision is measured later against the Lichess puzzles.
  */
 import { Chess } from "chess.js";
 import {
@@ -22,7 +24,7 @@ import {
   matePlies,
 } from "./analysis";
 
-export const DETECTOR_VERSION = 1;
+export const DETECTOR_VERSION = 2;
 
 /** Must match the public.tactic_motif enum. */
 export const TACTIC_MOTIFS = [
@@ -71,7 +73,6 @@ interface Piece {
 }
 type Board = (Piece | null)[];
 
-export const PIECE_VALUE: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 
 const sq = (name: string) => (name.charCodeAt(1) - 49) * 8 + (name.charCodeAt(0) - 97);
 const fileOf = (s: number) => s & 7;
@@ -168,27 +169,96 @@ export function uciMove(uci: string): { from: string; to: string; promotion?: st
 
 const other = (s: Side): Side => (s === "w" ? "b" : "w");
 
+// ---------------------------------------------------------------------------
+// Static exchange evaluation
+// ---------------------------------------------------------------------------
+
+/** SEE piece values in centipawns. */
+export const SEE_VALUE: Record<PieceType, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
 /**
- * The move `uci` (by the side to move in `fen`) wins material by capture: it takes a piece worth >= 3
- * that is either undefended, or worth at least 2 more than the capturing piece.
+ * Net material (centipawns) won by the side moving the piece on `from` to `to`, if both sides then
+ * keep recapturing on `to` with their least valuable attacker and may stop whenever continuing
+ * would lose. Attackers are re-scanned after each capture, so a rook behind a rook (battery) or a
+ * bishop behind a queen (x-ray) joins in. Pins are ignored; a king never captures into an attacked
+ * square. A quiet move (empty `to`) scores 0 if the piece is safe there and negative if it hangs.
+ */
+export function seeMove(board0: readonly (Piece | null)[], from: number, to: number): number {
+  const board = board0.slice();
+  const mover = board[from];
+  if (!mover) return 0;
+  let victim = board[to] ? SEE_VALUE[board[to]!.type] : 0;
+  if (!board[to] && mover.type === "p" && fileOf(from) !== fileOf(to)) {
+    // en passant: the captured pawn sits beside the capturing pawn
+    const ep = rankOf(from) * 8 + fileOf(to);
+    if (board[ep]?.type === "p") {
+      victim = SEE_VALUE.p;
+      board[ep] = null;
+    }
+  }
+  const gain: number[] = [victim];
+  let onSquare: Piece = mover;
+  board[from] = null;
+  board[to] = mover;
+  let side = other(mover.color);
+  for (;;) {
+    const attackers = attackersOf(board, to, side);
+    if (attackers.length === 0) break;
+    const next = attackers.reduce((a, b) => (SEE_VALUE[board[a]!.type] <= SEE_VALUE[board[b]!.type] ? a : b));
+    const piece = board[next]!;
+    if (piece.type === "k") {
+      const probe = board.slice();
+      probe[next] = null;
+      probe[to] = piece;
+      if (attackersOf(probe, to, other(side)).length > 0) break; // the king can't recapture into check
+    }
+    gain.push(SEE_VALUE[onSquare.type] - gain[gain.length - 1]!);
+    board[next] = null;
+    board[to] = piece;
+    onSquare = piece;
+    side = other(side);
+  }
+  for (let d = gain.length - 1; d > 0; d--) gain[d - 1] = -Math.max(-gain[d - 1]!, gain[d]!);
+  return gain[0]! || 0; // never -0
+}
+
+/** SEE of a UCI move in a FEN position (centipawns for the side making the move). */
+export function see(fen: string, uci: string): number {
+  return seeMove(boardFromFen(fen), sq(uci.slice(0, 2)), sq(uci.slice(2, 4)));
+}
+
+/**
+ * The most side `by` can win by starting a capture sequence on `square` (0 if it shouldn't
+ * capture at all). > 0 means the piece on `square` is en prise.
+ */
+export function seeOnSquare(board: readonly (Piece | null)[], square: number, by: Side): number {
+  if (!board[square] || board[square]!.color === by) return 0;
+  let best = 0;
+  for (const a of attackersOf(board as Board, square, by)) best = Math.max(best, seeMove(board, a, square));
+  return best;
+}
+
+/** Net SEE gain (cp) a capture must reach to count as winning a "hanging" piece. */
+export const HANGING_GAIN = 250;
+
+/**
+ * The move `uci` (by the side to move in `fen`) captures a knight or bigger and comes out at least
+ * HANGING_GAIN ahead after all recaptures (SEE): e.g. a free knight, or a queen taken by a rook.
  */
 export function winsHangingPiece(fen: string, uci: string): boolean {
   const before = boardFromFen(fen);
   const mover = before[sq(uci.slice(0, 2))];
   const victim = before[sq(uci.slice(2, 4))];
   if (!mover || !victim || victim.color === mover.color || victim.type === "k") return false;
-  if (PIECE_VALUE[victim.type] < 3) return false;
-  const res = play(fen, uci);
-  if (!res) return false;
-  const after = boardFromFen(res.fen);
-  const defended = attackersOf(after, sq(uci.slice(2, 4)), victim.color).length > 0;
-  return !defended || PIECE_VALUE[victim.type] - PIECE_VALUE[mover.type] >= 2;
+  if (SEE_VALUE[victim.type] < SEE_VALUE.n) return false;
+  if (!play(fen, uci)) return false; // must be legal
+  return see(fen, uci) >= HANGING_GAIN;
 }
 
 /**
- * After `uci`, the moved piece attacks >= 2 enemy targets that are the king, worth more than the
- * attacker, or undefended (pieces worth >= 3 only, so pawn "forks" don't count), and the
- * attacker itself can't simply be taken for free.
+ * After `uci`, the moved piece attacks >= 2 targets: the enemy king, or enemy pieces (knight or
+ * bigger) it could take with a positive SEE. The forking piece itself must be safe: the enemy
+ * can't win material by capturing it (SEE), which removes "forks" by a piece that is simply lost.
  */
 export function createsFork(fen: string, uci: string): boolean {
   const res = play(fen, uci);
@@ -198,27 +268,24 @@ export function createsFork(fen: string, uci: string): boolean {
   const attacker = board[to];
   if (!attacker) return false;
   const enemy = other(attacker.color);
-  const attackerValue = PIECE_VALUE[attacker.type];
+  if (seeOnSquare(board, to, enemy) > 0) return false;
   const targets = attacksFrom(board, to).filter((s) => {
     const t = board[s];
     if (!t || t.color !== enemy) return false;
     if (t.type === "k") return true;
-    if (PIECE_VALUE[t.type] < 3) return false;
-    return PIECE_VALUE[t.type] > attackerValue || attackersOf(board, s, enemy).length === 0;
+    if (SEE_VALUE[t.type] < SEE_VALUE.n) return false;
+    return seeMove(board, to, s) > 0;
   });
-  if (targets.length < 2) return false;
-  const attackerDefended = attackersOf(board, to, attacker.color).length > 0;
-  const attackerHit = attackersOf(board, to, enemy).length > 0;
-  const kingTarget = targets.some((s) => board[s]!.type === "k");
-  // A forking piece that is attacked and undefended only counts when it gives check (the enemy
-  // must answer the check first) or when the cheapest target is worth more than it.
-  return !attackerHit || attackerDefended || kingTarget;
+  return targets.length >= 2;
 }
 
 /**
- * After `uci`, a bishop / rook / queen on its destination lines up two enemy pieces:
- * pin = the front piece (>= 3) shields a more valuable piece or the king;
- * skewer = the front piece is the king or queen and the piece behind is worth >= 3.
+ * After `uci`, a bishop / rook / queen on its destination lines up two enemy pieces, and it can't
+ * simply be won back by the enemy (SEE):
+ *   pin    = the front piece (knight or bigger, not the king) shields the king, or a rook/queen
+ *            worth more than it;
+ *   skewer = the front piece is the king or queen, and once it steps aside the piece behind
+ *            (knight or bigger) can be taken with a positive SEE.
  */
 export function createsPinOrSkewer(fen: string, uci: string): boolean {
   const res = play(fen, uci);
@@ -228,26 +295,33 @@ export function createsPinOrSkewer(fen: string, uci: string): boolean {
   const slider = board[from];
   if (!slider || !["b", "r", "q"].includes(slider.type)) return false;
   const enemy = other(slider.color);
+  if (seeOnSquare(board, from, enemy) > 0) return false;
   for (const [df, dr] of slideDirs(slider.type)) {
     let f = fileOf(from) + df;
     let r = rankOf(from) + dr;
-    const hits: Piece[] = [];
+    const hits: number[] = [];
     while (onBoard(f, r) && hits.length < 2) {
       const p = board[r * 8 + f];
       if (p) {
         if (p.color !== enemy) break;
-        hits.push(p);
+        hits.push(r * 8 + f);
       }
       f += df;
       r += dr;
     }
     if (hits.length < 2) continue;
-    const [front, back] = hits as [Piece, Piece];
-    const fv = PIECE_VALUE[front.type];
-    const bv = PIECE_VALUE[back.type];
-    const pin = fv >= 3 && bv > fv && bv >= 5;
-    const skewer = (front.type === "k" || front.type === "q") && bv >= 3 && bv < fv;
-    if (pin || skewer) return true;
+    const [fs, bs] = hits as [number, number];
+    const front = board[fs]!;
+    const back = board[bs]!;
+    const fv = SEE_VALUE[front.type];
+    const bv = SEE_VALUE[back.type];
+    const pin = front.type !== "k" && fv >= SEE_VALUE.n && (back.type === "k" || (bv > fv && bv >= SEE_VALUE.r));
+    if (pin) return true;
+    if ((front.type === "k" || front.type === "q") && bv >= SEE_VALUE.n && bv < fv) {
+      const stepped = board.slice();
+      stepped[fs] = null;
+      if (seeMove(stepped, from, bs) > 0) return true; // skewer
+    }
   }
   return false;
 }
@@ -279,6 +353,10 @@ export const WINNING = 70;
 export const NOT_WINNING = 55;
 
 const BAD: ReadonlySet<MoveClass> = new Set(["inaccuracy", "mistake", "blunder"]);
+const GOOD: ReadonlySet<MoveClass> = new Set(["best", "excellent"]);
+
+/** "found" forks / pins / captures only count when the mover is clearly better afterwards. */
+export const FOUND_MIN_WIN = 60;
 
 export interface DetectInput {
   /** FEN per position: fens[0] = start, fens[i] = after ply i. */
@@ -306,7 +384,12 @@ export function detectTactics(input: DetectInput): TacticEvent[] {
   const events: TacticEvent[] = [];
   for (let i = 0; i < plies.length; i++) {
     const p = plies[i]!;
-    if (p.mover !== side || !BAD.has(p.cls)) continue;
+    if (p.mover !== side) continue;
+    if (GOOD.has(p.cls)) {
+      events.push(...detectFound(input, i));
+      continue;
+    }
+    if (!BAD.has(p.cls)) continue;
     const ply = i + 1;
     const fenBefore = fens[i]!;
     const fenAfter = fens[i + 1]!;
@@ -355,4 +438,46 @@ export function detectTactics(input: DetectInput): TacticEvent[] {
     }
   }
   return events;
+}
+
+/** Mover's win% (Lichess accuracy curve) for a White-POV eval. */
+function moverWin(e: number, mover: Side): number {
+  return mover === "w" ? accuracyWinPercent(e) : 100 - accuracyWinPercent(e);
+}
+
+/**
+ * Tactics the user executed on a best / excellent move (role "found"):
+ *   - the move mates (missed_mate:found, plus back_rank:found for a back-rank mate);
+ *   - otherwise, if the mover is clearly better afterwards (>= FOUND_MIN_WIN), the move itself is a
+ *     SEE-sound fork, pin/skewer, or wins a hanging piece. A hanging-piece capture also needs the
+ *     opponent's previous move to have been a mistake or blunder and must not be a plain
+ *     recapture on the square the opponent just moved to, so ordinary trades don't count.
+ * evalSwing = the win% the opponent's previous move gave away (the chance that was taken), or 0.
+ */
+function detectFound(input: DetectInput, i: number): TacticEvent[] {
+  const { fens, playedMoves, evals, plies } = input;
+  const p = plies[i]!;
+  const ply = i + 1;
+  const played = playedMoves[i]!;
+  const fenBefore = fens[i]!;
+  const prev = i > 0 ? plies[i - 1] : undefined;
+  const chance = prev && prev.mover !== p.mover ? Math.round(Math.min(100, Math.max(0, prev.winDrop)) * 10) / 10 : 0;
+  const ev = (motif: TacticMotif): TacticEvent => ({ ply, motif, role: "found", evalSwing: chance });
+
+  const res = play(fenBefore, played);
+  if (!res) return [];
+  if (res.chess.isCheckmate()) {
+    return isBackRankMate(fenBefore, played) ? [ev("missed_mate"), ev("back_rank")] : [ev("missed_mate")];
+  }
+  if (moverWin(evals[i + 1]!, p.mover) < FOUND_MIN_WIN) return [];
+  if (createsFork(fenBefore, played)) return [ev("fork_or_double_attack")];
+  if (createsPinOrSkewer(fenBefore, played)) return [ev("pin_or_skewer")];
+  if (winsHangingPiece(fenBefore, played)) {
+    const punished = prev !== undefined && (prev.cls === "mistake" || prev.cls === "blunder");
+    // A recapture = the opponent just captured on this square and we take back (a plain trade).
+    const dest = played.slice(2, 4);
+    const recapture = i > 0 && playedMoves[i - 1]!.slice(2, 4) === dest && boardFromFen(fens[i - 1]!)[sq(dest)] !== null;
+    if (punished && !recapture) return [ev("hanging_piece")];
+  }
+  return [];
 }

@@ -79,15 +79,17 @@ describe("buildInsights", () => {
         { game_id: "g1", ply: 31, motif: "hanging_piece", role: "allowed", eval_swing: 10 },
         { game_id: "g1", ply: 41, motif: "hanging_piece", role: "allowed", eval_swing: 5 },
         { game_id: "g3", ply: 12, motif: "fork_or_double_attack", role: "allowed", eval_swing: 40 },
+        { game_id: "g2", ply: 30, motif: "hanging_piece", role: "found", eval_swing: 90 }, // not an example
       ],
       weaknesses: [
-        { motif: "fork_or_double_attack", opportunities: 3, misses: 1, events: 1, severity: 40, shrunk_score: 0.27, confidence: "low" },
-        { motif: "hanging_piece", opportunities: 3, misses: 2, events: 4, severity: 23.75, shrunk_score: 0.36, confidence: "low" },
-        { motif: "pin_or_skewer", opportunities: 3, misses: 0, events: 0, severity: null, shrunk_score: 0.18, confidence: "low" },
+        { motif: "fork_or_double_attack", opportunities: 3, misses: 1, events: 1, found: 0, severity: 40, shrunk_score: 0.27, confidence: "low" },
+        { motif: "hanging_piece", opportunities: 3, misses: 2, events: 4, found: 1, severity: 23.75, shrunk_score: 0.36, confidence: "low" },
+        { motif: "pin_or_skewer", opportunities: 3, misses: 0, events: 0, found: 0, severity: null, shrunk_score: 0.18, confidence: "low" },
       ],
     });
     expect(weaknesses.map((w) => w.motif)).toEqual(["hanging_piece", "fork_or_double_attack"]);
     expect(weaknesses[0]!.label).toBe("Hanging piece");
+    expect(weaknesses[0]!.found).toBe(1);
     expect(weaknesses[0]!.examples.map((e) => `${e.gameId}:${e.ply}`)).toEqual(["g2:9", "g1:21", "g1:31"]);
     expect(weaknesses[1]!.examples[0]).toMatchObject({ gameId: "g3", ply: 12, opponent: "opp-g3" });
   });

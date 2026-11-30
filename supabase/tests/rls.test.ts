@@ -776,3 +776,103 @@ describe("lease and rate-limit RPCs", () => {
     expect(hits).toEqual([true, true, false]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Day 5/6: game_analysis.summary constraints, atomic tactic-event replacement
+// ---------------------------------------------------------------------------
+const CHECK_VIOLATION = "23514";
+
+describe("game_analysis.summary constraint", () => {
+  it("accepts a small object and null, rejects non-objects and anything over 4096 bytes", async () => {
+    const set = (summary: unknown) =>
+      admin
+        .from("game_analysis")
+        .update({ summary: summary as never })
+        .eq("game_id", seedA.gameId)
+        .select("game_id");
+    expect((await set({ v: 1, bookPlies: 2 })).error).toBeNull();
+    expect((await set(null)).error).toBeNull();
+    for (const bad of ["just a string", [1, 2, 3], 42]) {
+      expect((await set(bad)).error?.code).toBe(CHECK_VIOLATION);
+    }
+    // ~15 KB of random hex: still well over 4 KB after TOAST compression.
+    const big = { v: 1, pad: Array.from({ length: 400 }, () => randomUUID()) };
+    expect((await set(big)).error?.code).toBe(CHECK_VIOLATION);
+    await set(null);
+  });
+});
+
+describe("replace_game_tactic_events RPC", () => {
+  const ev = (ply: number, motif: string, role = "missed") => ({ ply, motif, role, eval_swing: 20, detector_version: 2 });
+  let gameId: string;
+
+  beforeAll(async () => {
+    gameId = must(
+      await admin
+        .from("games")
+        .insert({
+          user_id: A.id,
+          pgn: "1. d4 d5 *",
+          played_at: "2026-11-01T12:00:00Z",
+          time_class: "rapid",
+          user_color: "white",
+          result: "draw",
+          ply_count: 2,
+          platform_game_url: `pgn:rpc-${runId}`,
+        })
+        .select("id")
+        .single(),
+      "seed rpc game",
+    ).id;
+  });
+
+  it("is not callable by anon or authenticated users", async () => {
+    for (const client of [anon, A.client]) {
+      const r = await client.rpc("replace_game_tactic_events", { p_user_id: A.id, p_game_id: gameId, p_events: [] });
+      expect(r.error?.code).toBe(PERMISSION_DENIED);
+    }
+  });
+
+  it("replaces a game's events for the service role", async () => {
+    const first = await admin.rpc("replace_game_tactic_events", {
+      p_user_id: A.id,
+      p_game_id: gameId,
+      p_events: [ev(1, "hanging_piece"), ev(1, "opening_blunder", "allowed")],
+    });
+    expect(first.error).toBeNull();
+    expect(first.data).toBe(2);
+    const second = await admin.rpc("replace_game_tactic_events", {
+      p_user_id: A.id,
+      p_game_id: gameId,
+      p_events: [ev(2, "fork_or_double_attack", "found")],
+    });
+    expect(second.data).toBe(1);
+    const { data } = await admin.from("tactic_events").select("ply, motif, role").eq("game_id", gameId);
+    expect(data).toEqual([{ ply: 2, motif: "fork_or_double_attack", role: "found" }]);
+  });
+
+  it("is atomic: a bad event rolls back the delete, so the old events survive", async () => {
+    const bad = await admin.rpc("replace_game_tactic_events", {
+      p_user_id: A.id,
+      p_game_id: gameId,
+      p_events: [ev(3, "hanging_piece"), ev(4, "not_a_motif")],
+    });
+    expect(bad.error).not.toBeNull();
+    const { data } = await admin.from("tactic_events").select("ply, motif").eq("game_id", gameId);
+    expect(data).toEqual([{ ply: 2, motif: "fork_or_double_attack" }]);
+  });
+
+  it("cannot attach events to another user's game (composite FK)", async () => {
+    const r = await admin.rpc("replace_game_tactic_events", {
+      p_user_id: B.id,
+      p_game_id: gameId,
+      p_events: [ev(1, "hanging_piece")],
+    });
+    expect(r.error?.code).toBe(FK_VIOLATION);
+  });
+
+  it("rejects a non-array payload", async () => {
+    const r = await admin.rpc("replace_game_tactic_events", { p_user_id: A.id, p_game_id: gameId, p_events: { ply: 1 } });
+    expect(r.error?.code).toBe("22023");
+  });
+});

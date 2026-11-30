@@ -159,14 +159,14 @@ isOneToOne: false
                   ]
                 },"puzzle_reviews": {
                   Row: {
-                    "difficulty": number,"due_at": string,"lapses": number,"last_review_at": string | null,"puzzle_id": string,"reps": number,"stability": number,"state": number,"user_id": string
+                    "difficulty": number,"due_at": string,"ease_factor": number,"interval_days": number,"lapses": number,"last_outcome": string | null,"last_review_at": string | null,"last_time_ms": number | null,"puzzle_id": string,"reps": number,"stability": number,"state": number,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "difficulty"?: number,"due_at"?: string,"lapses"?: number,"last_review_at"?: string | null,"puzzle_id": string,"reps"?: number,"stability"?: number,"state"?: number,"user_id": string
+                    "difficulty"?: number,"due_at"?: string,"ease_factor"?: number,"interval_days"?: number,"lapses"?: number,"last_outcome"?: string | null,"last_review_at"?: string | null,"last_time_ms"?: number | null,"puzzle_id": string,"reps"?: number,"stability"?: number,"state"?: number,"user_id": string
                   }
                   Update: {
-                    "difficulty"?: number,"due_at"?: string,"lapses"?: number,"last_review_at"?: string | null,"puzzle_id"?: string,"reps"?: number,"stability"?: number,"state"?: number,"user_id"?: string
+                    "difficulty"?: number,"due_at"?: string,"ease_factor"?: number,"interval_days"?: number,"lapses"?: number,"last_outcome"?: string | null,"last_review_at"?: string | null,"last_time_ms"?: number | null,"puzzle_id"?: string,"reps"?: number,"stability"?: number,"state"?: number,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -185,14 +185,14 @@ isOneToOne: false
                   ]
                 },"puzzles": {
                   Row: {
-                    "created_at": string,"fen": string,"game_id": string,"id": string,"motif": Database["public"]['Enums']["tactic_motif"] | null,"ply": number,"solution": (string)[],"user_id": string
+                    "created_at": string,"fen": string,"game_id": string,"id": string,"motif": Database["public"]['Enums']["tactic_motif"] | null,"played_move": string | null,"ply": number,"setup_move": string | null,"solution": (string)[],"user_id": string,"win_swing": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"fen": string,"game_id": string,"id"?: string,"motif"?: Database["public"]['Enums']["tactic_motif"] | null,"ply": number,"solution": (string)[],"user_id": string
+                    "created_at"?: string,"fen": string,"game_id": string,"id"?: string,"motif"?: Database["public"]['Enums']["tactic_motif"] | null,"played_move"?: string | null,"ply": number,"setup_move"?: string | null,"solution": (string)[],"user_id": string,"win_swing"?: number | null
                   }
                   Update: {
-                    "created_at"?: string,"fen"?: string,"game_id"?: string,"id"?: string,"motif"?: Database["public"]['Enums']["tactic_motif"] | null,"ply"?: number,"solution"?: (string)[],"user_id"?: string
+                    "created_at"?: string,"fen"?: string,"game_id"?: string,"id"?: string,"motif"?: Database["public"]['Enums']["tactic_motif"] | null,"played_move"?: string | null,"ply"?: number,"setup_move"?: string | null,"solution"?: (string)[],"user_id"?: string,"win_swing"?: number | null
                   }
                   Relationships: [
                     {
@@ -257,14 +257,14 @@ isOneToOne: false
                   ]
                 },"weakness_scores": {
                   Row: {
-                    "confidence": Database["public"]['Enums']["confidence_level"],"decayed_rate": number | null,"events": number,"misses": number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities": number,"severity": number | null,"shrunk_score": number | null,"updated_at": string,"user_id": string
+                    "confidence": Database["public"]['Enums']["confidence_level"],"decayed_rate": number | null,"events": number,"found": number,"misses": number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities": number,"severity": number | null,"shrunk_score": number | null,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"events"?: number,"misses"?: number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"severity"?: number | null,"shrunk_score"?: number | null,"updated_at"?: string,"user_id": string
+                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"events"?: number,"found"?: number,"misses"?: number,"motif": Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"severity"?: number | null,"shrunk_score"?: number | null,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"events"?: number,"misses"?: number,"motif"?: Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"severity"?: number | null,"shrunk_score"?: number | null,"updated_at"?: string,"user_id"?: string
+                    "confidence"?: Database["public"]['Enums']["confidence_level"],"decayed_rate"?: number | null,"events"?: number,"found"?: number,"misses"?: number,"motif"?: Database["public"]['Enums']["tactic_motif"],"opportunities"?: number,"severity"?: number | null,"shrunk_score"?: number | null,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -289,6 +289,9 @@ isOneToOne: false
                            },
 "release_import_lease":
 { Args: { "p_slot": number,"p_user_id": string }; Returns: boolean
+                           },
+"replace_game_tactic_events":
+{ Args: { "p_events": Json,"p_game_id": string,"p_user_id": string }; Returns: number
                            }
           }
           Enums: {

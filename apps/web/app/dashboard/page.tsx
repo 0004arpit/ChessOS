@@ -51,6 +51,13 @@ export default async function DashboardPage() {
         >
           Insights →
         </Link>
+        <Link
+          href="/puzzles"
+          className="inline-block rounded border border-neutral-600 px-4 py-2 text-sm font-medium hover:bg-neutral-900"
+          data-testid="puzzles-link"
+        >
+          Puzzles →
+        </Link>
       </div>
     </div>
   );

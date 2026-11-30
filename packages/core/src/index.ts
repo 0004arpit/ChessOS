@@ -7,3 +7,5 @@ export * from "./analysis";
 export * from "./openings";
 export * from "./tactics";
 export * from "./weakness";
+export * from "./puzzles";
+export * from "./srs";

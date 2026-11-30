@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import { MATE_BASE, analyseGame } from "./analysis";
 import {
+  DETECTOR_VERSION,
   type TacticEvent,
   createsFork,
   createsPinOrSkewer,
@@ -140,5 +141,48 @@ describe("detector building blocks", () => {
     expect(isBackRankMate("4r1k1/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1", "e8e1")).toBe(false); // Rxe1
     expect(isEndgame("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")).toBe(true);
     expect(isEndgame(new Chess().fen())).toBe(false);
+  });
+});
+
+describe("detectTactics v2: found", () => {
+  it("found fork: the user plays Nc7+ themselves", () => {
+    const events = scenario({ start: "r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", moves: ["b5c7"], evals: [300, 500], bestMoves: ["b5c7", "e8d7"], side: "w" });
+    expect(motifs(events)).toEqual(["fork_or_double_attack:found@1"]);
+  });
+
+  it("found mate on the back rank", () => {
+    const events = scenario({ start: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", moves: ["a1a8"], evals: [MATE_BASE - 1, MATE_BASE], bestMoves: ["a1a8", null], side: "w" });
+    expect(motifs(events)).toEqual(["missed_mate:found@1", "back_rank:found@1"]);
+  });
+
+  it("found hanging piece only when punishing the opponent's blunder, not on a plain recapture", () => {
+    // 1...Qd5?? 2.Rxd5: the queen was hung, White takes it.
+    const punish = scenario({
+      start: "4k3/8/8/q7/8/8/8/3RK3 b - - 0 1",
+      moves: ["a5d5", "d1d5"],
+      evals: [0, 900, 900],
+      bestMoves: ["a5a1", "d1d5", "e8e7"],
+      side: "w",
+    });
+    expect(motifs(punish)).toEqual(["hanging_piece:found@2"]);
+    expect(punish[0]!.evalSwing).toBeGreaterThan(30);
+    // 1...Qxd5 (taking a rook) 2.exd5 is just a recapture, even though the queen is "won".
+    const trade = scenario({
+      start: "4k3/8/8/q2R4/4P3/8/8/4K3 b - - 0 1",
+      moves: ["a5d5", "e4d5"],
+      evals: [-200, 600, 600],
+      bestMoves: ["a5e1", "e4d5", "e8e7"],
+      side: "w",
+    });
+    expect(motifs(trade)).toEqual([]);
+  });
+
+  it("no found event for a fork that doesn't leave the user clearly better", () => {
+    const events = scenario({ start: "r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", moves: ["b5c7"], evals: [-300, -300], bestMoves: ["b5c7", "e8d7"], side: "w" });
+    expect(events).toEqual([]);
+  });
+
+  it("the detector version is 2", () => {
+    expect(DETECTOR_VERSION).toBe(2);
   });
 });

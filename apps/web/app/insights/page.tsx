@@ -55,7 +55,7 @@ export default async function InsightsPage() {
       fetchAllPages((from, to) =>
         supabase
           .from("weakness_scores")
-          .select("motif, opportunities, misses, events, severity, shrunk_score, confidence")
+          .select("motif, opportunities, misses, events, found, severity, shrunk_score, confidence")
           .eq("user_id", uid)
           .order("motif")
           .range(from, to),
@@ -130,8 +130,12 @@ export default async function InsightsPage() {
                   <span className="text-sm text-neutral-400">
                     in {w.games} of {w.opportunities} games · {w.events} time{w.events === 1 ? "" : "s"}
                     {w.severity !== null && ` · avg swing ${w.severity.toFixed(0)}%`}
+                    {w.found > 0 && <span className="text-emerald-400"> · found it yourself {w.found}×</span>}
                   </span>
                   <span className={`ml-auto text-xs ${CONFIDENCE_STYLE[w.confidence]}`}>{w.confidence} confidence</span>
+                  <Link href={`/puzzles?motif=${w.motif}`} className="text-xs text-sky-400 hover:underline">
+                    Practice →
+                  </Link>
                 </div>
                 <div className="mt-2 h-1.5 rounded bg-neutral-800">
                   <div
@@ -218,6 +222,9 @@ function Header() {
     <div className="flex items-center justify-between">
       <h1 className="text-2xl font-bold">Insights</h1>
       <nav className="flex gap-4 text-sm">
+        <Link href="/puzzles" className="text-sky-400 hover:underline" data-testid="puzzles-link">
+          Puzzles
+        </Link>
         <Link href="/games" className="text-sky-400 hover:underline">
           Games
         </Link>
