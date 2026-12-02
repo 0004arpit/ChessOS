@@ -17,7 +17,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   let response = NextResponse.next({ request });
   const env = getSupabasePublicEnv();
   if (!env) {
-    // Supabase not configured (e.g. /spike on a fresh checkout): public pages still work.
+    // Supabase not configured (fresh checkout): public pages such as / still work.
     if (isProtected(request.nextUrl.pathname)) return redirectToLogin(request, response);
     return response;
   }

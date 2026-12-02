@@ -1,4 +1,6 @@
 import { apiError, ok, requireUser } from "@/lib/api/http";
+import { GAMES_PENDING_RATE, hitRateLimit } from "@/lib/api/rate-limit";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
@@ -15,11 +17,18 @@ function parseLimit(raw: string | null): number {
 /**
  * The user's newest not-yet-analyzed games, with their PGN, for the browser batch analyzer.
  * Read with the user's own client (RLS) and also filtered by their id explicitly.
+ * The per-user rate limit (SEC-07) is the only admin-client call.
  */
 export async function GET(request: Request) {
   const auth = await requireUser();
   if ("error" in auth) return auth.error;
   const limit = parseLimit(new URL(request.url).searchParams.get("limit"));
+
+  // SEC-07: rate-limited per user. The counter is a service-role table, so only the limiter RPC
+  // uses the admin client; the games read below still runs as the user (RLS).
+  const rl = await hitRateLimit(createAdminClient(), auth.user.id, GAMES_PENDING_RATE);
+  if (rl === "error") return apiError(500, "server_error", "Rate limiter unavailable.");
+  if (rl === "limited") return apiError(429, "rate_limited", "Too many requests. Try again later.", { retryAfter: 600 });
 
   const { data, error } = await auth.supabase
     .from("games")

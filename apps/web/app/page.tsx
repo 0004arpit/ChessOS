@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getSupabasePublicEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -32,11 +33,17 @@ const FEATURES = [
 ] as const;
 
 export default async function HomePage() {
-  // Public page: the session (if any) only decides which button to show.
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Public page: the session (if any) only decides which button to show. Without Supabase env vars
+  // (fresh checkout) or when the auth lookup fails, render the signed-out view instead of a 500.
+  let user: { id: string } | null = null;
+  if (getSupabasePublicEnv()) {
+    try {
+      const supabase = await createClient();
+      user = (await supabase.auth.getUser()).data.user;
+    } catch {
+      user = null;
+    }
+  }
   const cta = user
     ? { href: "/dashboard", label: "Go to Dashboard →" }
     : { href: "/login", label: "Get started — sign in" };

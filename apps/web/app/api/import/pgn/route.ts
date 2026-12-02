@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
+import { type RateLimit, hitRateLimit } from "@/lib/api/rate-limit";
 import { QuotaExceededError, insertNewGames, quotaRemaining } from "@/lib/games/store";
 import { MAX_UPLOAD_GAMES, parsePgnUpload, splitPgn } from "@/lib/games/pgn-upload";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,7 +9,7 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const MAX_PGN_BYTES = 1_000_000;
-const RATE = { bucket: "pgn_upload", windowSeconds: 3600, max: 30 };
+const RATE: RateLimit = { bucket: "pgn_upload", windowSeconds: 3600, max: 30 };
 
 const bodySchema = z.object({
   pgn: z.string().min(1).max(MAX_PGN_BYTES),
@@ -23,19 +24,15 @@ export async function POST(request: Request) {
   const body = await readJson(request, bodySchema, MAX_PGN_BYTES + 1024);
   if ("error" in body) return body.error;
 
+  // Charge the rate limit BEFORE any PGN parsing (SEC-01), so parsing work is always throttled.
+  const admin = createAdminClient();
+  const rl = await hitRateLimit(admin, userId, RATE);
+  if (rl === "error") return apiError(500, "server_error", "Rate limiter unavailable.");
+  if (rl === "limited") return apiError(429, "rate_limited", "Too many uploads this hour.", { retryAfter: 600 });
+
   if (splitPgn(body.data.pgn).length > MAX_UPLOAD_GAMES) {
     return apiError(413, "payload_too_large", `Upload at most ${MAX_UPLOAD_GAMES} games at a time.`);
   }
-
-  const admin = createAdminClient();
-  const { data: allowed, error: rlErr } = await admin.rpc("hit_rate_limit", {
-    p_user_id: userId,
-    p_bucket: RATE.bucket,
-    p_window_seconds: RATE.windowSeconds,
-    p_max: RATE.max,
-  });
-  if (rlErr) return apiError(500, "server_error", "Rate limiter unavailable.");
-  if (!allowed) return apiError(429, "rate_limited", "Too many uploads this hour.", { retryAfter: 600 });
 
   const quota = await quotaRemaining(admin, userId);
   if (quota.remaining === 0) {

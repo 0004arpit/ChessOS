@@ -44,7 +44,50 @@ export async function requireUser(): Promise<{ error: NextResponse } | { user: U
   return { user, supabase };
 }
 
-/** Reads a JSON body with a hard byte cap (Content-Length is advisory, so the text is re-checked). */
+/**
+ * Reads at most `maxBytes` of a request body. Streams the body and stops as soon as the cap is
+ * passed (SEC-10), so a chunked request without Content-Length is never buffered in full.
+ */
+export async function readBodyCapped(
+  request: Request,
+  maxBytes: number,
+): Promise<{ text: string } | { tooLarge: true } | { unreadable: true }> {
+  if (!request.body) {
+    // No stream (e.g. a GET-like Request, or some test doubles): fall back to text(), then cap.
+    try {
+      const text = await request.text();
+      return new TextEncoder().encode(text).length > maxBytes ? { tooLarge: true } : { text };
+    } catch {
+      return { unreadable: true };
+    }
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { unreadable: true };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { text: new TextDecoder().decode(bytes) };
+}
+
+/** Reads a JSON body with a hard byte cap (Content-Length is advisory, so the stream is counted). */
 export async function readJson<S extends z.ZodType>(
   request: Request,
   schema: S,
@@ -52,18 +95,12 @@ export async function readJson<S extends z.ZodType>(
 ): Promise<{ data: z.infer<S> } | { error: NextResponse }> {
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (declared > maxBytes) return { error: apiError(413, "payload_too_large", `Body exceeds ${maxBytes} bytes.`) };
-  let text: string;
-  try {
-    text = await request.text();
-  } catch {
-    return { error: apiError(400, "bad_request", "Could not read body.") };
-  }
-  if (new TextEncoder().encode(text).length > maxBytes) {
-    return { error: apiError(413, "payload_too_large", `Body exceeds ${maxBytes} bytes.`) };
-  }
+  const body = await readBodyCapped(request, maxBytes);
+  if ("tooLarge" in body) return { error: apiError(413, "payload_too_large", `Body exceeds ${maxBytes} bytes.`) };
+  if ("unreadable" in body) return { error: apiError(400, "bad_request", "Could not read body.") };
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(body.text);
   } catch {
     return { error: apiError(400, "bad_request", "Body must be JSON.") };
   }

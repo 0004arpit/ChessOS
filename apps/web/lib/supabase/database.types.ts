@@ -284,6 +284,9 @@ isOneToOne: false
             "acquire_import_lease":
 { Args: { "p_ttl_seconds"?: number,"p_user_id": string }; Returns: number
                            },
+"audit_public_grants":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "cleanup_rate_limits":
 { Args: { "p_older_than"?: string }; Returns: number
                            },

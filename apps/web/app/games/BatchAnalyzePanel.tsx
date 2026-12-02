@@ -126,6 +126,10 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
       setSummary({ analyzed, failed, cancelled: false, errors: [err instanceof Error ? err.message : "Batch failed."] });
     } finally {
       busyRef.current = false;
+      if (armTimer.current !== null) {
+        window.clearTimeout(armTimer.current);
+        armTimer.current = null;
+      }
       stopEngine();
       setCurrent(null);
       setPhase("done");

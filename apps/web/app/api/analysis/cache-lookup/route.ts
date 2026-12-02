@@ -1,8 +1,10 @@
 import { validateFen } from "chess.js";
 import { z } from "zod";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
+import { CACHE_LOOKUP_RATE, hitRateLimit } from "@/lib/api/rate-limit";
 import { ANALYSIS_DEPTHS, CACHE_LOOKUP_MAX, ENGINE_ID } from "@/lib/analysis/config";
 import { fenKey, normalizeFen } from "@/lib/analysis/fen";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
@@ -28,6 +30,12 @@ export async function POST(request: Request) {
 
   const body = await readJson(request, bodySchema, 64 * 1024);
   if ("error" in body) return body.error;
+
+  // SEC-07: the counter lives in a service-role table, so the limiter RPC uses the admin client;
+  // the cache read itself below still goes through the user's RLS client.
+  const rl = await hitRateLimit(createAdminClient(), auth.user.id, CACHE_LOOKUP_RATE);
+  if (rl === "error") return apiError(500, "server_error", "Rate limiter unavailable.");
+  if (rl === "limited") return apiError(429, "rate_limited", "Too many cache lookups. Try again later.", { retryAfter: 600 });
 
   const byKey = new Map<number, string>();
   for (const raw of body.data.fens) {

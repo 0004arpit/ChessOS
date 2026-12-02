@@ -32,4 +32,40 @@ describe("safeNextPath", () => {
   ])("falls back for %j", (p) => {
     expect(safeNextPath(p)).toBe(DEFAULT_AFTER_LOGIN);
   });
+
+  // SEC-02: inputs that pass a naive "starts with a single /" check but NORMALISE to `//host`.
+  it.each([
+    "/..//evil.example",
+    "/.//evil.example",
+    "/%2e%2e//evil.example",
+    "/%2E%2E//evil.example",
+    "/%2e//evil.example",
+    "/x/..//..//evil.example",
+    "/%2f/evil.example",
+    "/%2F%2Fevil.example",
+    "/%5cevil.example",
+    "/a/../b",
+    "/a/./b",
+    "/..",
+    "/.",
+  ])("rejects dot segments and encoded separators: %j", (p) => {
+    expect(safeNextPath(p)).toBe(DEFAULT_AFTER_LOGIN);
+  });
+
+  it("never returns a protocol-relative or backslash target, whatever the input", () => {
+    const tricky = ["/..//a", "/.//a", "/%2e%2e//a", "/\\a", "//a", "/a/..//b", "/./\\a", "/ /a"];
+    for (const t of tricky) expect(safeNextPath(t)).toMatch(/^\/(?![/\\])/);
+  });
+
+  it.each(["/dashboard?tab=1", "/games/123?next=/x#y", "/puzzles?motif=fork_or_double_attack&status=all"])(
+    "keeps legitimate paths with query strings: %s",
+    (p) => {
+      expect(safeNextPath(p)).toBe(p);
+    },
+  );
+
+  it("does not treat dots inside names or the query as dot segments", () => {
+    expect(safeNextPath("/games/a.b")).toBe("/games/a.b");
+    expect(safeNextPath("/games?file=../x")).toBe("/games?file=../x");
+  });
 });

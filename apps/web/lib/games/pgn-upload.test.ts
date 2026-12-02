@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { timeClassFromTimeControl } from "./normalize";
-import { parsePgnUpload, playedAt, splitPgn } from "./pgn-upload";
+import { normalizeUploadedGame, parsePgnUpload, playedAt, splitPgn } from "./pgn-upload";
 
 const G1 = `[Event "Casual"]
 [White "me"]
@@ -27,6 +27,56 @@ describe("splitPgn", () => {
   it("splits multi-game files and handles CRLF / BOM", () => {
     expect(splitPgn(`﻿${G1}\r\n\r\n${G2}\r\n`)).toHaveLength(2);
     expect(splitPgn("1. e4 e5 *")).toEqual(["1. e4 e5 *"]);
+  });
+
+  it("splits single-newline exports after a result token, but not header blocks or movetext", () => {
+    expect(splitPgn(`${G1}\n${G2}`)).toEqual([G1, G2]);
+    // a blank line between the tags and the moves of one game is not a boundary
+    expect(splitPgn(G1)).toEqual([G1]);
+    // a header right after movetext without a result token or blank line stays in the same chunk
+    expect(splitPgn('1. e4 e5\n[Event "x"]')).toHaveLength(1);
+  });
+
+  // The exact regex this scanner replaced (SEC-01). Small inputs only: it backtracks cubically.
+  const LEGACY = /\n\s*\n(?=\s*\[[A-Za-z0-9_]+\s+")|(?<=(?:1-0|0-1|1\/2-1\/2|\*)[ \t]*)\n(?=\s*\[[A-Za-z0-9_]+\s+")/;
+  const legacySplit = (t: string) =>
+    t.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split(LEGACY).map((g) => g.trim()).filter((g) => g.length > 0);
+
+  it("matches the legacy regex split exactly on 3,000 random small inputs (differential test)", () => {
+    const parts = ["\n", "\r\n", " ", "\t", '[Event "x"]', '  [Site "y"]', "1. e4 e5", "1-0", "0-1", "1/2-1/2", "*", " *", "{c}", "\uFEFF"];
+    let seed = 12345;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n);
+    for (let i = 0; i < 3000; i++) {
+      let t = "";
+      const len = 1 + rnd(14);
+      for (let j = 0; j < len; j++) t += parts[rnd(parts.length)];
+      expect(splitPgn(t), JSON.stringify(t)).toEqual(legacySplit(t));
+    }
+  });
+
+  it("is linear: 1,000,000 newlines split in well under 50 ms (ReDoS regression)", () => {
+    const t0 = performance.now();
+    expect(splitPgn("\n".repeat(1_000_000))).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(50);
+    // newlines mixed with blank-looking whitespace lines
+    const t1 = performance.now();
+    splitPgn("\n \n\t".repeat(200_000));
+    expect(performance.now() - t1).toBeLessThan(50);
+  });
+});
+
+describe("normalizeUploadedGame: hostile whitespace", () => {
+  it("finishes in under 50 ms for 100,000 newlines before a tag (Variant scan is linear)", () => {
+    const t0 = performance.now();
+    const r = normalizeUploadedGame("\n".repeat(100_000) + '[Event "?"]', opts);
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(r.ok).toBe(false);
+  });
+
+  it("still reports variants found by the line scan", () => {
+    const pgn = '[Event "x"]\n[Variant "Chess960"]\n[Result "1-0"]\n\n1. e4 1-0';
+    expect(normalizeUploadedGame(pgn, opts)).toEqual({ ok: false, reason: "variant" });
+    expect(normalizeUploadedGame(pgn.replace("Chess960", "Standard"), opts).ok).toBe(true);
   });
 });
 

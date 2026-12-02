@@ -237,7 +237,7 @@ importers:
         specifier: ^0.0.1
         version: 0.0.1
       stockfish:
-        specifier: ^19.0.1
+        specifier: 19.0.1
         version: 19.0.1
       zod:
         specifier: ^4.6.7

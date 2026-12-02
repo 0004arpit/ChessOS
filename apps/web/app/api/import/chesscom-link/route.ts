@@ -40,6 +40,12 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
 
+  // SEC-07: the burst guard runs before ANY database read, so the duplicate check and the
+  // account lookup below can't be used as an unthrottled read path.
+  const burst = await hitRateLimit(admin, userId, IMPORT_BURST);
+  if (burst === "error") return apiError(500, "server_error", "Rate limiter unavailable.");
+  if (burst === "limited") return apiError(429, "rate_limited", "Too many attempts. Wait a minute.", { retryAfter: 60 });
+
   // Which player's archives to search: the given username, else the user's linked accounts.
   const { data: accounts, error: accErr } = await admin
     .from("chess_accounts")
@@ -56,17 +62,14 @@ export async function POST(request: Request) {
   }
 
   // Already imported: nothing to fetch.
-  const { data: existing } = await admin
+  const { data: existing, error: existingErr } = await admin
     .from("games")
     .select("id")
     .eq("user_id", userId)
     .eq("platform_game_url", url)
     .maybeSingle();
+  if (existingErr) return apiError(500, "server_error", "Could not check your games.");
   if (existing) return ok({ imported: 0, gameId: existing.id, duplicate: true });
-
-  const burst = await hitRateLimit(admin, userId, IMPORT_BURST);
-  if (burst === "error") return apiError(500, "server_error", "Rate limiter unavailable.");
-  if (burst === "limited") return apiError(429, "rate_limited", "Too many attempts. Wait a minute.", { retryAfter: 60 });
 
   const quota = await quotaRemaining(admin, userId);
   if (quota.remaining === 0) {

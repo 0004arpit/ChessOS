@@ -19,20 +19,74 @@ import { replayPgn } from "@/lib/analysis/positions";
 
 export const MAX_UPLOAD_GAMES = 200;
 
+/** A PGN tag line: `[Name "`. Anchored, no nested quantifiers: linear per line. */
+const TAG_LINE = /^[ \t]*\[[A-Za-z0-9_]+[ \t]+"/;
+const TERMINATIONS = ["1-0", "0-1", "1/2-1/2", "*"] as const;
+
+/** True if text[from, to) is only whitespace (same notion of whitespace as String#trim). */
+function isBlankRange(text: string, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 32 || (c >= 9 && c <= 13)) continue;
+    if (c < 128) return false;
+    return text.slice(from, to).trim().length === 0; // rare non-ASCII whitespace: defer to trim()
+  }
+  return true;
+}
+
+const endsWithTermination = (line: string) => {
+  const t = line.trimEnd();
+  return TERMINATIONS.some((tok) => t.endsWith(tok));
+};
+
 /**
  * Splits a multi-game PGN file. A new game starts at a tag line (`[Tag "`) that follows either
  * a blank line, or a line ending in a game-termination token (1-0, 0-1, 1/2-1/2, *) — some
  * exporters separate games with a single newline.
+ *
+ * One left-to-right pass over the text by index, O(n) time (SEC-01: the previous regex split
+ * backtracked catastrophically on long runs of newlines). Chunks are sliced once at the end.
  */
-const GAME_BOUNDARY = /\n\s*\n(?=\s*\[[A-Za-z0-9_]+\s+")|(?<=(?:1-0|0-1|1\/2-1\/2|\*)[ \t]*)\n(?=\s*\[[A-Za-z0-9_]+\s+")/;
+export function splitPgn(input: string): string[] {
+  const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const games: string[] = [];
+  let chunkStart = 0;
+  let hasContent = false; // the current chunk has a non-blank line
+  let blankSinceContent = false; // a blank line followed the last non-blank line
+  let lastEndedGame = false; // the last non-blank line ended with a termination token
+  const emit = (end: number) => {
+    const g = text.slice(chunkStart, end).trim();
+    if (g.length > 0) games.push(g);
+  };
+  let pos = 0;
+  while (pos <= text.length) {
+    let nl = text.indexOf("\n", pos);
+    if (nl === -1) nl = text.length;
+    if (isBlankRange(text, pos, nl)) {
+      if (hasContent) blankSinceContent = true;
+    } else {
+      const line = text.slice(pos, nl);
+      if (hasContent && (blankSinceContent || lastEndedGame) && TAG_LINE.test(line)) {
+        emit(pos);
+        chunkStart = pos;
+      }
+      hasContent = true;
+      blankSinceContent = false;
+      lastEndedGame = endsWithTermination(line);
+    }
+    pos = nl + 1;
+  }
+  emit(text.length);
+  return games;
+}
 
-export function splitPgn(text: string): string[] {
-  return text
-    .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
-    .split(GAME_BOUNDARY)
-    .map((g) => g.trim())
-    .filter((g) => g.length > 0);
+/** The `[Variant "..."]` tag value, scanned line by line (linear; no multi-line backtracking). */
+function variantOf(pgn: string): string | undefined {
+  for (const line of pgn.split("\n")) {
+    const m = /^[ \t]*\[Variant[ \t]+"([^"\n]*)"[ \t]*\]/.exec(line);
+    if (m) return m[1];
+  }
+  return undefined;
 }
 
 export interface UploadOptions {
@@ -74,7 +128,7 @@ export function normalizeUploadedGame(
   if (pgn.length > MAX_PGN_CHARS) return { ok: false, reason: "too_long" };
   // Before replaying: a Chess960 / variant game often isn't legal standard chess, and should be
   // reported as a variant rather than as an invalid PGN.
-  const variant = /^\s*\[Variant\s+"([^"]*)"\s*\]/m.exec(pgn)?.[1]?.trim().toLowerCase();
+  const variant = variantOf(pgn)?.trim().toLowerCase();
   if (variant && variant !== "standard" && variant !== "chess") return { ok: false, reason: "variant" };
   let parsed: ReturnType<typeof replayPgn>;
   try {

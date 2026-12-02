@@ -22,3 +22,7 @@ export async function hitRateLimit(admin: AdminClient, userId: string, r: RateLi
 /** Chess.com import buckets, shared by every route that holds an import lease. */
 export const IMPORT_RATE: RateLimit = { bucket: "import", windowSeconds: 3600, max: 60 };
 export const IMPORT_BURST: RateLimit = { bucket: "import_attempt", windowSeconds: 60, max: 30 };
+
+/** Read endpoints (SEC-07): generous for real use, but no unbounded DB amplification. */
+export const CACHE_LOOKUP_RATE: RateLimit = { bucket: "cache_lookup", windowSeconds: 3600, max: 600 };
+export const GAMES_PENDING_RATE: RateLimit = { bucket: "games_pending", windowSeconds: 3600, max: 300 };

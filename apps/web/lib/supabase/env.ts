@@ -1,7 +1,7 @@
 /**
  * Public Supabase config. Safe for the browser: the anon key only grants what RLS allows.
  * The literal `process.env.NEXT_PUBLIC_*` reads let Next inline them at build time.
- * The service-role key is never read here (or anywhere in apps/web yet).
+ * The service-role key is never read here: only the server-only `lib/supabase/admin.ts` reads it.
  */
 export function getSupabasePublicEnv(): { url: string; anonKey: string } | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

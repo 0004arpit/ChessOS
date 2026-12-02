@@ -256,12 +256,18 @@ const SERVER_MANAGED: ServerManagedTarget[] = [
     patch: { ply: 7 },
     ownRow: (s, uid) => ({ user_id: uid, game_id: s.gameId, ply: 3, fen: "8/8/8/8/8/8/8/K6k w - - 0 1", solution: ["a1a2"] }),
   },
+  {
+    // SEC-03: server-write-only since 20261205090000_security_hardening.sql (was client-writable).
+    table: "position_cache",
+    match: (s) => ({ id: s.positionCacheId }),
+    patch: { eval: 999 },
+    ownRow: (_s, uid) => ({ owner_id: uid, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 0 }),
+  },
 ];
 
 /** Client-writable, own rows only. */
 const CLIENT_WRITABLE: Target[] = [
   { table: "puzzle_reviews", match: (s) => ({ puzzle_id: s.puzzleId }), patch: { reps: 9 } },
-  { table: "position_cache", match: (s) => ({ id: s.positionCacheId }), patch: { eval: 999 } },
 ];
 
 /** Column holding the owner id, per table. */
@@ -559,11 +565,9 @@ describe("position_cache: shared rows", () => {
 
   it("A cannot update or delete a shared row", async () => {
     const upd = await A.client.from("position_cache").update({ eval: -500 }).eq("id", sharedCacheId!).select();
-    expect(upd.error).toBeNull();
-    expect(upd.data).toEqual([]);
+    expect(upd.error?.code).toBe(PERMISSION_DENIED);
     const del = await A.client.from("position_cache").delete().eq("id", sharedCacheId!).select();
-    expect(del.error).toBeNull();
-    expect(del.data).toEqual([]);
+    expect(del.error?.code).toBe(PERMISSION_DENIED);
     const row = must(await admin.from("position_cache").select("eval, owner_id").eq("id", sharedCacheId!).single(), "shared row");
     expect(row).toEqual({ eval: 35, owner_id: null });
   });
@@ -573,11 +577,33 @@ describe("position_cache: shared rows", () => {
     expect(error?.code).toBe(PERMISSION_DENIED);
   });
 
-  it("A can insert its own row", async () => {
-    const { error } = await A.client
+  it("A cannot insert even its own row, singly or in bulk (SEC-03: server writes only)", async () => {
+    const one = await A.client
       .from("position_cache")
       .insert({ owner_id: A.id, fen_key: nextFenKey(), engine_id: "sf19-lite-single", depth: 12, eval: 10, best_move: "g1f3" });
-    expect(error).toBeNull();
+    expect(one.error?.code).toBe(PERMISSION_DENIED);
+    const bulk = await A.client.from("position_cache").insert(
+      Array.from({ length: 500 }, () => ({ owner_id: A.id, fen_key: nextFenKey(), engine_id: "x".repeat(40), depth: 40, eval: 0 })),
+    );
+    expect(bulk.error?.code).toBe(PERMISSION_DENIED);
+    const { count } = await admin
+      .from("position_cache")
+      .select("id", { count: "exact", head: true })
+      .eq("owner_id", A.id)
+      .eq("engine_id", "x".repeat(40));
+    expect(count).toBe(0);
+  });
+
+  it("the service role can still write a user's cache row (the save route's path)", async () => {
+    const key = nextFenKey();
+    const ins = await admin
+      .from("position_cache")
+      .insert({ owner_id: A.id, fen_key: key, engine_id: "sf19-lite-single", depth: 12, eval: 10, best_move: "g1f3" })
+      .select("id")
+      .single();
+    expect(ins.error).toBeNull();
+    const { data } = await A.client.from("position_cache").select("id").eq("fen_key", key);
+    expect(data).toEqual([{ id: ins.data!.id }]);
   });
 });
 
@@ -741,13 +767,16 @@ describe("lease and rate-limit RPCs", () => {
     }
   });
 
-  it("hand out at most 2 slots, reclaim expired ones, and release only the holder's", async () => {
+  it("hand out at most 2 slots, one per user, reclaim expired ones, and release only the holder's", async () => {
     await resetLeases();
+    const acquire = (uid: string) => admin.rpc("acquire_import_lease", { p_user_id: uid, p_ttl_seconds: 60 });
     try {
-      const s1 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
-      const s2 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
-      const s3 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
-      expect([s1.data, s2.data, s3.data]).toEqual([1, 2, null]);
+      // SEC-04: a user holding a live slot never gets a second one; another user gets the free slot.
+      const a1 = await acquire(A.id);
+      const a2 = await acquire(A.id);
+      const d1 = await acquire(demo.id);
+      const a3 = await acquire(A.id);
+      expect([a1.data, a2.data, d1.data, a3.data]).toEqual([1, null, 2, null]);
 
       // someone else can't release A's lease
       const wrong = await admin.rpc("release_import_lease", { p_slot: 1, p_user_id: randomUUID() });
@@ -755,11 +784,29 @@ describe("lease and rate-limit RPCs", () => {
       const right = await admin.rpc("release_import_lease", { p_slot: 1, p_user_id: A.id });
       expect(right.data).toBe(true);
 
-      // an expired lease (crashed function) is reclaimable
+      // an expired lease (crashed function) is reclaimable, and no longer counts as "held"
       await admin.from("import_leases").update({ expires_at: "2000-01-01T00:00:00Z" }).eq("slot", 2);
-      const s4 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
-      const s5 = await admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 });
-      expect([s4.data, s5.data].sort()).toEqual([1, 2]);
+      const d2 = await acquire(demo.id);
+      const a4 = await acquire(A.id);
+      expect([d2.data, a4.data].sort()).toEqual([1, 2]);
+    } finally {
+      await resetLeases();
+    }
+  });
+
+  it("one user's concurrent acquisitions get at most one slot (advisory lock)", async () => {
+    await resetLeases();
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => admin.rpc("acquire_import_lease", { p_user_id: A.id, p_ttl_seconds: 60 })),
+      );
+      expect(results.every((r) => r.error === null)).toBe(true);
+      expect(results.filter((r) => r.data !== null)).toHaveLength(1);
+      const { data } = await admin.from("import_leases").select("slot").eq("holder_user_id", A.id);
+      expect(data).toHaveLength(1);
+      // the other slot is still free for someone else
+      const other = await admin.rpc("acquire_import_lease", { p_user_id: demo.id, p_ttl_seconds: 60 });
+      expect(other.data).not.toBeNull();
     } finally {
       await resetLeases();
     }
@@ -927,5 +974,27 @@ describe("cleanup_rate_limits RPC", () => {
     expect(r.error).toBeNull();
     const { data } = await admin.from("rate_limits").select("count").eq("bucket", bucket("cleandaily"));
     expect(data).toEqual([{ count: 2 }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SEC-06: closed-by-default privileges in `public`
+// ---------------------------------------------------------------------------
+describe("public schema privileges (SEC-06)", () => {
+  it("no function in public is executable by anon or authenticated, and future objects default to closed", async () => {
+    const { data, error } = await admin.rpc("audit_public_grants");
+    expect(error).toBeNull();
+    expect(data).toEqual({
+      executable_functions: [],
+      default_acl_grants: [],
+      functions_public_execute_by_default: false,
+    });
+  });
+
+  it("the diagnostic itself is service-role only", async () => {
+    for (const client of [anon, A.client]) {
+      const r = await client.rpc("audit_public_grants");
+      expect(r.error?.code).toBe(PERMISSION_DENIED);
+    }
   });
 });

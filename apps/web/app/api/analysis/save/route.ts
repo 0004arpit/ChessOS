@@ -85,7 +85,9 @@ export async function POST(request: Request) {
     return apiError(500, "server_error", "Analysis saved, but the game status could not be updated. Try again.");
   }
 
-  // Per-user position cache, written AS THE USER (RLS: owner_id = auth.uid()).
+  // Per-user position cache. Clients can't write position_cache any more (SEC-03): it is written
+  // here with the service role, owner_id strictly from requireUser(), bounded by this route's
+  // validation (<= 2001 positions per game) and its daily rate limit.
   // Deduped by key: a repeated position may appear twice in one game.
   const cacheRows = new Map<number, { owner_id: string; fen_key: number; engine_id: string; depth: number; eval: number; best_move: string }>();
   positions.forEach((p, i) => {
@@ -94,7 +96,7 @@ export async function POST(request: Request) {
     const key = fenKey(p.fen);
     cacheRows.set(key, { owner_id: userId, fen_key: key, engine_id: sub.engineId, depth: sub.depth, eval: evals[i]!, best_move: bm });
   });
-  const { error: cacheErr } = await auth.supabase
+  const { error: cacheErr } = await admin
     .from("position_cache")
     .upsert([...cacheRows.values()], { onConflict: "owner_id,fen_key,engine_id,depth" });
   if (cacheErr) console.warn("[analysis/save] position_cache upsert failed:", cacheErr.message);

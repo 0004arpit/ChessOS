@@ -140,7 +140,7 @@ describe("/api/analysis/save", () => {
   it("returns 500 when the analysis_status update fails", async () => {
     userClient = fakeClient({
       user: USER,
-      tables: { games: { data: { id: GAME_ID, pgn: "1. e4 *", ply_count: 1 }, error: null }, position_cache: { data: null, error: null } },
+      tables: { games: { data: { id: GAME_ID, pgn: "1. e4 *", ply_count: 1 }, error: null } },
     });
     adminClient = fakeClient({
       tables: {
@@ -170,7 +170,6 @@ describe("/api/analysis/save tactic events + weakness profile", () => {
       user: USER,
       tables: {
         games: { data: { id: GAME_ID, pgn: PGN, ply_count: 7, user_color: "black" }, error: null },
-        position_cache: { data: null, error: null },
       },
     });
     adminClient = fakeClient({
@@ -186,6 +185,7 @@ describe("/api/analysis/save tactic events + weakness profile", () => {
         tactic_events: { data: [{ game_id: GAME_ID, motif: "allowed_mate", role: "allowed", eval_swing: 50 }], error: null },
         weakness_scores: { data: null, error: null },
         puzzles: { data: null, error: null },
+        position_cache: { data: null, error: null },
       },
     });
     adminClient.rpc.mockImplementation(async (name: string) =>
@@ -205,6 +205,18 @@ describe("/api/analysis/save tactic events + weakness profile", () => {
 
     const log = adminClient.log.join("\n");
     expect(log).toMatch(/game_analysis\.upsert\(.*"summary":\{"v":1,"bookPlies":3/);
+
+    // SEC-03: position_cache is written with the service role, owner = the session user only,
+    // and never through the user's (RLS) client, which no longer has write grants.
+    const cacheUpsert = adminClient.log.find((l) => l.startsWith("position_cache.upsert"))!;
+    expect(cacheUpsert).toBeDefined();
+    const cacheRows = JSON.parse(cacheUpsert.slice("position_cache.upsert(".length, cacheUpsert.lastIndexOf(',{"onConflict"'))) as {
+      owner_id: string;
+    }[];
+    expect(cacheRows.length).toBeGreaterThan(0);
+    expect(new Set(cacheRows.map((r) => r.owner_id))).toEqual(new Set([USER.id]));
+    expect(cacheUpsert).toContain(`{"onConflict":"owner_id,fen_key,engine_id,depth"}`);
+    expect(userClient.log.some((l) => l.startsWith("position_cache"))).toBe(false);
     expect(log).not.toContain("tactic_events.delete"); // no more non-atomic delete + insert
 
     const rpc = adminClient.rpc.mock.calls.find((c) => c[0] === "replace_game_tactic_events")!;
@@ -569,6 +581,35 @@ describe("/api/import/chesscom-link", () => {
     expect(adminClient.rpc).toHaveBeenCalledWith("release_import_lease", { p_slot: 2, p_user_id: USER.id });
   });
 
+  it("charges the burst guard before any database read, and 429s without touching the DB (SEC-07)", async () => {
+    setup([{ id: ACCOUNT_ID, username: "bob" }]);
+    adminClient.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) =>
+      name === "hit_rate_limit" && args.p_bucket === "import_attempt" ? { data: false, error: null } : { data: 2, error: null },
+    );
+    const res = await importLink(post({ url: LINK }));
+    expect(res.status).toBe(429);
+    expect(adminClient.from).not.toHaveBeenCalled();
+    expect(adminClient.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("500 (not a silent fall-through) when the duplicate check fails", async () => {
+    setup();
+    adminClient.from.mockImplementation((table: string) =>
+      builder(
+        (chain) =>
+          table === "games" && chain.some((c) => c[0] === "maybeSingle")
+            ? { data: null, error: { message: "db down" } }
+            : { data: [], error: null },
+        adminClient.log,
+        table,
+      ),
+    );
+    const res = await importLink(post({ url: LINK, username: "bob" }));
+    expect(res.status).toBe(500);
+    expect(chesscom.fetchArchiveMonths).not.toHaveBeenCalled();
+    expect(adminClient.rpc.mock.calls.map((c) => c[0])).toEqual(["hit_rate_limit"]); // no lease taken
+  });
+
   it("returns the existing game without touching Chess.com when it is already imported", async () => {
     setup();
     stored = { id: "already" };
@@ -676,6 +717,7 @@ describe("GET /api/games/pending", () => {
   function setup(rows: Record<string, unknown>[] = []) {
     userClient = fakeClient({ user: USER, tables: { games: { data: rows, error: null } } });
     adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: true, error: null }); // rate limiter: allowed
   }
 
   it("401 when signed out, and nothing is read", async () => {
@@ -703,7 +745,7 @@ describe("GET /api/games/pending", () => {
     expect(userClient.log).toContain(`games.limit(${expected})`);
   });
 
-  it("reads only this user's pending games with the RLS client (never the service role), newest first", async () => {
+  it("reads only this user's pending games with the RLS client (service role only for the limiter), newest first", async () => {
     setup([
       { id: "g1", pgn: "1. e4 *", user_color: "white", white_username: "me", black_username: "opp1" },
       { id: "g2", pgn: "1. d4 *", user_color: "black", white_username: "opp2", black_username: "me" },
@@ -719,14 +761,54 @@ describe("GET /api/games/pending", () => {
     expect(userClient.log).toContain(`games.eq("user_id","${USER.id}")`);
     expect(userClient.log).toContain(`games.eq("analysis_status","pending")`);
     expect(userClient.log).toContain(`games.order("played_at",{"ascending":false})`);
+    // SEC-07: the only admin-client call is the per-user rate limiter; no admin table reads.
     expect(adminClient.from).not.toHaveBeenCalled();
-    expect(adminClient.rpc).not.toHaveBeenCalled();
+    expect(adminClient.rpc).toHaveBeenCalledTimes(1);
+    expect(adminClient.rpc).toHaveBeenCalledWith("hit_rate_limit", {
+      p_user_id: USER.id,
+      p_bucket: "games_pending",
+      p_window_seconds: 3600,
+      p_max: 300,
+    });
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("429 when the per-user limit is reached, before any query runs", async () => {
+    setup();
+    adminClient.rpc.mockResolvedValue({ data: false, error: null });
+    const res = await pendingGames(get("?limit=5"));
+    expect(res.status).toBe(429);
+    expect((await res.json()).error.code).toBe("rate_limited");
+    expect(userClient.from).not.toHaveBeenCalled();
   });
 
   it("500 when the query fails", async () => {
     userClient = fakeClient({ user: USER, tables: { games: { data: null, error: { message: "boom" } } } });
     adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: true, error: null });
     expect((await pendingGames(get())).status).toBe(500);
+  });
+});
+
+describe("POST /api/analysis/cache-lookup rate limit (SEC-07)", () => {
+  const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  it("charges the cache_lookup bucket, then reads the cache with the RLS client", async () => {
+    userClient = fakeClient({ user: USER, tables: { position_cache: { data: [], error: null } } });
+    adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: true, error: null });
+    const res = await cacheLookup(post({ fens: [START], depth: 12 }));
+    expect(res.status).toBe(200);
+    expect(adminClient.rpc).toHaveBeenCalledWith("hit_rate_limit", expect.objectContaining({ p_user_id: USER.id, p_bucket: "cache_lookup", p_max: 600 }));
+    expect(adminClient.from).not.toHaveBeenCalled();
+    expect(userClient.log.some((l) => l.startsWith("position_cache.select"))).toBe(true);
+  });
+
+  it("429 when limited, and the cache is never queried", async () => {
+    userClient = fakeClient({ user: USER, tables: { position_cache: { data: [], error: null } } });
+    adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: false, error: null });
+    const res = await cacheLookup(post({ fens: [START], depth: 12 }));
+    expect(res.status).toBe(429);
+    expect(userClient.from).not.toHaveBeenCalled();
   });
 });
