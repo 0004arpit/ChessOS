@@ -4,14 +4,20 @@ on:
   push:
   pull_request:
 
+# Least privilege: CI only reads the repository. No secrets are used anywhere in this workflow;
+# the RLS job reads throwaway keys from its own local Supabase stack.
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
+    name: Typecheck, tests, benchmark, audit, build, bundle purity
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -23,8 +29,59 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      # Supabase env is not needed to build: pages read it at request time.
-      - run: pnpm build
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (core, web, scripts, supabase/tests)
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Detector benchmark (built-in 37-position regression guard)
+        run: pnpm eval:detectors
+
+      - name: Dependency audit (fail on high / critical)
+        run: pnpm audit --prod --audit-level high
+
+      # No .env.local in CI: the production build must not depend on (or inline) local settings.
+      # The Stockfish version + SHA-256 pin is verified by the prebuild step.
+      - name: Production build
+        run: pnpm build
+
+      - name: Bundle purity guard (no secrets, server code, engine internals or local URLs)
+        run: pnpm check:bundle
+
+  rls:
+    name: RLS and database policy tests (local Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Same CLI version as the lockfile's `supabase` devDependency (used by the pnpm scripts).
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # A clean checkout has no supabase/.temp (gitignored), so no linked-project version pins
+      # apply here. `db:start` applies every migration in supabase/migrations to a fresh database.
+      - name: Start local Supabase
+        run: pnpm db:start
+
+      - name: RLS tests
+        run: pnpm test:rls
+
+      - name: Stop local Supabase
+        if: always()
+        run: pnpm db:stop --no-backup

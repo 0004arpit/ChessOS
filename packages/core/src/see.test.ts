@@ -129,3 +129,25 @@ describe("isRecapture (value-aware)", () => {
     expect(isRecapture("4k3/8/8/r2R4/4P3/8/8/4K3 b - - 0 1", "a5d5", "4k3/8/8/3r4/4P3/8/8/4K3 w - - 0 2", "e1e2")).toBe(false);
   });
 });
+
+describe("pin / skewer precision refinements (Day 11)", () => {
+  it("a skewer the king can answer by stepping to guard the back piece is only a trade (Lichess 0018P)", () => {
+    // Rf8-e8+ lines up Ke6 and Re5, but ...Kf5 (or ...Kd5) keeps e5 defended: Rxe5 Kxe5 is even.
+    const fen = "5R2/1p6/p1p1k3/2P1r3/2K3p1/2P1p1P1/1P5P/8 w - - 2 45";
+    expect(createsPinOrSkewer(fen, "f8e8")).toBe(false);
+    // The textbook skewer still counts: the king can't get back to guard e8.
+    expect(createsPinOrSkewer("4r3/8/8/4k3/8/8/8/R5K1 w - - 0 1", "a1e1")).toBe(true);
+  });
+
+  it("a relative pin against a DEFENDED queen is not a pin (the queen trade is even)", () => {
+    // Qa1-d1 lines up Bd5 and Qd8; Qd8 is defended by Ke8, so if the bishop moves, QxQ KxQ.
+    expect(createsPinOrSkewer("3qk3/8/8/3b4/8/8/8/Q3K3 w - - 0 1", "a1d1")).toBe(false);
+    // Same geometry with the black queen undefended: moving the bishop drops the queen.
+    expect(createsPinOrSkewer("3q3k/8/8/3b4/8/8/8/Q3K3 w - - 0 1", "a1d1")).toBe(true);
+  });
+
+  it("absolute pins (to the king) are unchanged", () => {
+    expect(createsPinOrSkewer("4kb2/8/8/8/8/8/3N4/4K3 b - - 0 1", "f8b4")).toBe(true);
+    expect(createsPinOrSkewer("4k3/8/4b3/8/8/8/8/R5K1 w - - 0 1", "a1e1")).toBe(true);
+  });
+});

@@ -4,7 +4,8 @@
  *
  * Rules run in a fixed priority order and the first that applies wins:
  *   mate → back-rank mate → fork → pin/skewer → promotion → hanging piece / winning capture →
- *   defensive save → positional fallback (never invents a tactic).
+ *   defensive save (escape check → stop a mate threat → save / defend a piece) → forcing check →
+ *   positional fallback (never invents a tactic).
  */
 import { Chess } from "chess.js";
 import type { Side } from "./analysis";
@@ -16,6 +17,7 @@ import {
   findCaptureDetail,
   findDefensiveDetail,
   findForkDetail,
+  findMateThreatStop,
   findPinOrSkewerDetail,
   isBackRankMate,
   pieceName,
@@ -52,6 +54,7 @@ export type ExplanationCategory =
   | "winning_capture"
   | "promotion"
   | "defensive_save"
+  | "check"
   | "positional";
 
 export interface HighlightSquare {
@@ -165,18 +168,21 @@ function bestMoveRules(
 ): PuzzleExplanation {
   const u0 = steps[0]!;
   const last = steps[steps.length - 1]!;
+  /** The rest of the line after the user's first move ("e5 Nf3"), never repeating u0.san. */
+  const rest = lineSan.slice(1).join(" ");
 
   // Tier 1: checkmate at the end of the line.
   if (last.chessAfter.isCheckmate()) {
     const kSq = findKingSquare(last.fenAfter, last.chessAfter.turn() as Side);
     const movesToMate = Math.ceil(steps.length / 2);
+    const middle = lineSan.slice(1, -1).join(" ");
     if (isBackRankMate(last.fenBefore, last.uci)) {
       return out(
         "back_rank",
         movesToMate === 1 ? "Delivers a back-rank checkmate" : `Forces a back-rank checkmate in ${movesToMate} moves`,
         movesToMate === 1
-          ? `${u0.san} delivers checkmate on the back rank because the opponent's king on ${kSq} is trapped behind its own pieces.`
-          : `Starting with ${u0.san}, this line forces checkmate on the back rank (${last.san}) against the trapped king on ${kSq}.`,
+          ? `${u0.san} is checkmate: the king on ${kSq} is trapped on its back rank by its own pieces.`
+          : `${u0.san} forces a back-rank mate: after ${middle}, ${last.san} is checkmate because the king on ${kSq} is boxed in by its own pieces.`,
         [
           { square: last.uci.slice(2, 4), role: "attacker" },
           { square: kSq, role: "target" },
@@ -187,8 +193,8 @@ function bestMoveRules(
       "mate",
       movesToMate === 1 ? "Delivers checkmate" : `Forces checkmate in ${movesToMate} moves`,
       movesToMate === 1
-        ? `${u0.san} leaves the opponent's king on ${kSq} with no escape.`
-        : `The line starts with ${u0.san} and finishes with checkmate (${last.san}).`,
+        ? `${u0.san} is checkmate: the king on ${kSq} has no escape.`
+        : `${u0.san} forces mate: after ${middle}, ${last.san} is checkmate.`,
       [
         { square: u0.uci.slice(2, 4), role: "attacker" },
         { square: kSq, role: "target" },
@@ -202,11 +208,10 @@ function bestMoveRules(
     const t1 = fork.targets[0]!;
     const t2 = fork.targets[1]!;
     const short = (t: typeof t1) => (t.isKing ? "king" : pieceName(t.piece));
-    const targetText = (t: typeof t1) => (t.isKing ? `king on ${t.square}` : `${pieceName(t.piece)} on ${t.square}`);
     return out(
       "fork",
       `Forks the ${short(t1)} on ${t1.square} and ${short(t2)} on ${t2.square}`,
-      `${u0.san} moves the ${pieceName(fork.forkerPiece)} to ${fork.forkerSquare}, attacking the opponent's ${targetText(t1)} and ${targetText(t2)} at the same time.`,
+      `${u0.san} forks the opponent's ${short(t1)} on ${t1.square} and ${short(t2)} on ${t2.square}; only one of them can be saved.`,
       [
         { square: fork.forkerSquare, role: "attacker" },
         { square: t1.square, role: "target" },
@@ -223,18 +228,22 @@ function bestMoveRules(
       { square: ps.frontSquare, role: "target" },
       { square: ps.backSquare, role: "target" },
     ];
+    const front = pieceName(ps.frontPiece);
+    const back = pieceName(ps.backPiece);
     if (ps.kind === "pin") {
       return out(
         "pin_or_skewer",
-        `Pins the ${pieceName(ps.frontPiece)} on ${ps.frontSquare} to the ${pieceName(ps.backPiece)}`,
-        `${u0.san} places the ${pieceName(ps.sliderPiece)} on ${ps.sliderSquare}, pinning the ${pieceName(ps.frontPiece)} on ${ps.frontSquare} against the ${pieceName(ps.backPiece)} on ${ps.backSquare}.`,
+        `Pins the ${front} on ${ps.frontSquare} to the ${back}`,
+        ps.backPiece === "k"
+          ? `${u0.san} pins the ${front} on ${ps.frontSquare} against the king on ${ps.backSquare}, so it cannot move.`
+          : `${u0.san} pins the ${front} on ${ps.frontSquare} against the ${back} on ${ps.backSquare}; if it moves, the ${back} is lost.`,
         hl,
       );
     }
     return out(
       "pin_or_skewer",
-      `Skewers the ${pieceName(ps.frontPiece)} on ${ps.frontSquare} to win the ${pieceName(ps.backPiece)}`,
-      `${u0.san} attacks the ${pieceName(ps.frontPiece)} on ${ps.frontSquare} with the ${pieceName(ps.sliderPiece)}, forcing it to step aside and exposing the ${pieceName(ps.backPiece)} on ${ps.backSquare}.`,
+      `Skewers the ${front} on ${ps.frontSquare} to win the ${back}`,
+      `${u0.san} skewers the ${front} on ${ps.frontSquare}: once it steps aside, the ${back} on ${ps.backSquare} is lost.`,
       hl,
     );
   }
@@ -245,7 +254,7 @@ function bestMoveRules(
     return out(
       "promotion",
       `Promotes the pawn to a ${pieceName(u0.promotion)} on ${to}`,
-      `${u0.san} promotes on ${to} to a ${pieceName(u0.promotion)}, winning decisive material.`,
+      `${u0.san} promotes your pawn to a ${pieceName(u0.promotion)}, winning decisive material.`,
       [{ square: to, role: "attacker" }],
     );
   }
@@ -256,7 +265,7 @@ function bestMoveRules(
     return out(
       "hanging_piece",
       `Captures the undefended ${pieceName(cap.capturedPiece)} on ${cap.targetSquare}`,
-      `The ${pieceName(cap.capturedPiece)} on ${cap.targetSquare} has no defenders; ${u0.san} takes it cleanly for free.`,
+      `${u0.san} wins the ${pieceName(cap.capturedPiece)} for free: nothing defends ${cap.targetSquare}.`,
       [
         { square: u0.uci.slice(0, 2), role: "attacker" },
         { square: cap.targetSquare, role: "target" },
@@ -268,26 +277,35 @@ function bestMoveRules(
     return out(
       "winning_capture",
       `Wins material (+${pawns} pawns) on ${cap.targetSquare}`,
-      `${u0.san} captures the ${pieceName(cap.capturedPiece)} on ${cap.targetSquare}, coming out about +${pawns} pawns ahead after all recaptures.`,
+      `${u0.san} takes the ${pieceName(cap.capturedPiece)}; even after all the recaptures you come out about ${pawns} pawns ahead.`,
       [{ square: cap.targetSquare, role: "target" }],
     );
   }
 
-  // Tier 6: defensive save.
+  // Tier 6: defensive save — escaping check, stopping a mate threat, saving or defending a piece.
   const def = findDefensiveDetail(puzzleFen, u0.uci);
   if (def?.kind === "escapes_check") {
     return out(
       "defensive_save",
       `Safely escapes check with ${u0.san}`,
-      `${u0.san} resolves the check cleanly while maintaining the strongest position.`,
+      `${u0.san} gets out of check and keeps the best position.`,
       [{ square: def.toSquare, role: "saved" }],
+    );
+  }
+  const threat = findMateThreatStop(puzzleFen, u0.uci);
+  if (threat) {
+    return out(
+      "defensive_save",
+      "Prevents immediate checkmate",
+      `${u0.san} stops the opponent's mate threat (${threat.threatSan}).`,
+      [{ square: threat.matingSquare, role: "saved" }],
     );
   }
   if (def?.kind === "saves_piece") {
     return out(
       "defensive_save",
       `Saves the attacked ${pieceName(def.piece)} on ${def.fromSquare}`,
-      `${u0.san} moves the threatened ${pieceName(def.piece)} out of danger to a safe square on ${def.toSquare}.`,
+      `${u0.san} takes the threatened ${pieceName(def.piece)} out of danger.`,
       [{ square: def.toSquare, role: "saved" }],
     );
   }
@@ -295,7 +313,7 @@ function bestMoveRules(
     return out(
       "defensive_save",
       `Defends the ${pieceName(def.savedPiece)} on ${def.savedSquare}`,
-      `${u0.san} brings the ${pieceName(def.piece)} to ${def.toSquare} to protect the exposed ${pieceName(def.savedPiece)} on ${def.savedSquare}.`,
+      `${u0.san} protects your exposed ${pieceName(def.savedPiece)} on ${def.savedSquare}.`,
       [
         { square: def.toSquare, role: "attacker" },
         { square: def.savedSquare, role: "saved" },
@@ -303,13 +321,23 @@ function bestMoveRules(
     );
   }
 
+  // Tier 6b: a forcing check that isn't a fork, pin or capture.
+  if (u0.san.includes("+")) {
+    return out(
+      "check",
+      `Gives check with ${u0.san}`,
+      rest
+        ? `${u0.san} is a forcing check the opponent must answer; the best line continues ${rest}.`
+        : `${u0.san} is a forcing check the opponent must answer.`,
+      [{ square: u0.uci.slice(2, 4), role: "attacker" }],
+    );
+  }
+
   // Tier 7: honest fallback.
   return out(
     "positional",
     `Best continuation: ${u0.san}`,
-    lineSan.length > 1
-      ? `${u0.san} is the engine's top move, continuing ${lineSan.join(" ")}.`
-      : `${u0.san} is the strongest move in this position.`,
+    rest ? `${u0.san} is the strongest move, continuing with ${rest}.` : `${u0.san} is the strongest move in this position.`,
     [{ square: u0.uci.slice(2, 4), role: "attacker" }],
   );
 }

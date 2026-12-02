@@ -409,19 +409,97 @@ export function findPinOrSkewerDetail(fen: string, uci: string): PinOrSkewerDeta
       backPiece: back.type,
       backSquare: sqName(bs),
     });
+    const stepped = board.slice();
+    stepped[fs] = null;
     const pin = front.type !== "k" && fv >= SEE_VALUE.n && (back.type === "k" || (bv > fv && bv >= SEE_VALUE.r));
-    if (pin) return detail("pin");
+    // A relative pin (back piece not the king) must actually win the back piece if the front
+    // piece steps off the line; pinning against a defended equal-or-cheaper piece is just a trade.
+    if (pin && (back.type === "k" || seeMove(stepped, from, bs) > 0)) return detail("pin");
     if ((front.type === "k" || front.type === "q") && bv >= SEE_VALUE.n && bv < fv) {
-      const stepped = board.slice();
-      stepped[fs] = null;
-      if (seeMove(stepped, from, bs) > 0) return detail("skewer");
+      // A skewer must keep winning material after EVERY reply (e.g. the king stepping to a square
+      // that still guards the back piece turns it into a plain trade).
+      if (seeMove(stepped, from, bs) > 0 && skewerHoldsAfterEveryReply(res.fen, from, fs, bs)) return detail("skewer");
     }
   }
   return null;
 }
 
+/**
+ * One-ply check used by skewers: for every legal reply in `fen` (opponent to move), the slider on
+ * `slider` still wins material by SEE on the front or back square — or the reply was a capture of
+ * the slider that loses material for the opponent anyway.
+ */
+function skewerHoldsAfterEveryReply(fen: string, slider: number, front: number, back: number): boolean {
+  const before = boardFromFen(fen);
+  const sliderType = before[slider]?.type;
+  const chess = new Chess(fen);
+  for (const r of chess.moves({ verbose: true })) {
+    if (sq(r.to) === slider) {
+      if (seeMove(before, sq(r.from), slider) >= 0) return false; // the slider is simply won back
+      continue;
+    }
+    chess.move(r);
+    const after = boardFromFen(chess.fen());
+    chess.undo();
+    const me = after[slider];
+    if (!me || me.type !== sliderType) return false;
+    let best = 0;
+    for (const t of [front, back]) {
+      const p = after[t];
+      if (p && p.color !== me.color && p.type !== "k" && SEE_VALUE[p.type] >= SEE_VALUE.n) best = Math.max(best, seeMove(after, slider, t));
+    }
+    if (best <= 0) return false;
+  }
+  return true;
+}
+
 export function createsPinOrSkewer(fen: string, uci: string): boolean {
   return findPinOrSkewerDetail(fen, uci) !== null;
+}
+
+/** Legal moves (UCI + SAN) that checkmate immediately for the side to move in `chess`. */
+function mateInOneMoves(chess: Chess): { uci: string; san: string; to: string }[] {
+  const out: { uci: string; san: string; to: string }[] = [];
+  for (const m of chess.moves({ verbose: true })) {
+    chess.move(m);
+    if (chess.isCheckmate()) out.push({ uci: `${m.from}${m.to}${m.promotion ?? ""}`, san: m.san, to: m.to });
+    chess.undo();
+  }
+  return out;
+}
+
+export interface MateThreatDetail {
+  /** The opponent's mating move that `uci` prevents (SAN, e.g. "Qxf7#"). */
+  threatSan: string;
+  threatUci: string;
+  /** The square the mate would have landed on. */
+  matingSquare: string;
+}
+
+/**
+ * The move `uci` stops a mate-in-1 threat: if it were the opponent's turn in `fen` they could mate
+ * at once, and after `uci` they have no mating reply. The "opponent's turn" view flips the side to
+ * move, which is only legal when the mover is NOT in check (then escaping check is the story);
+ * the en-passant field is cleared because it belongs to the real side to move. Never throws.
+ */
+export function findMateThreatStop(fen: string, uci: string): MateThreatDetail | null {
+  try {
+    const now = new Chess(fen);
+    if (now.inCheck()) return null;
+    const parts = fen.trim().split(/\s+/);
+    if (parts.length < 4) return null;
+    parts[1] = parts[1] === "w" ? "b" : "w";
+    parts[3] = "-";
+    const flipped = new Chess(parts.join(" "));
+    const threats = mateInOneMoves(flipped);
+    if (threats.length === 0) return null;
+    const res = play(fen, uci);
+    if (!res || mateInOneMoves(res.chess).length > 0) return null;
+    const t = threats[0]!;
+    return { threatSan: t.san, threatUci: t.uci, matingSquare: t.to };
+  } catch {
+    return null;
+  }
 }
 
 /** A threat worth reacting to (cp the enemy would win on a square). */

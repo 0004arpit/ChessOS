@@ -1,4 +1,5 @@
 _agent_logs/
+logs/
 CLAUDE.local.md
 .agents/
 

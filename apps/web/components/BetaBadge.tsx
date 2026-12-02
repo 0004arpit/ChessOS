@@ -2,7 +2,7 @@
 export const BETA_MOTIFS: ReadonlySet<string> = new Set(["pin_or_skewer"]);
 
 const BETA_NOTE =
-  "Pin / skewer detection is in beta: on our Lichess puzzle benchmark it is right about half the time, so treat these results as hints rather than facts.";
+  "Pin / skewer detection is in beta: on our Lichess puzzle benchmark it is right about 6 times in 10, so treat these results as hints rather than facts.";
 
 /** Small "beta" pill shown next to a motif label when that detector is still in beta. */
 export function BetaBadge({ motif }: { motif: string }) {
