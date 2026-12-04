@@ -15,7 +15,7 @@
 
 const API = "https://api.chess.com/pub";
 const contact = process.env.CHESSCOM_CONTACT ?? "contact not set";
-const USER_AGENT = `ChessOS-dev/0.1 (day-1 ETag spike; ${contact})`;
+const USER_AGENT = `Chessus-dev/0.1 (day-1 ETag spike; ${contact})`;
 
 const username = (process.argv[2] ?? "hikaru").toLowerCase();
 const monthArg = process.argv[3];

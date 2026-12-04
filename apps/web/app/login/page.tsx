@@ -6,7 +6,7 @@ import { getSupabasePublicEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { LoginForm } from "./LoginForm";
 
-export const metadata: Metadata = { title: "Sign in · ChessOS" };
+export const metadata: Metadata = { title: "Sign in · Chessus" };
 
 export default async function LoginPage({
   searchParams,
@@ -31,7 +31,7 @@ export default async function LoginPage({
   return (
     <div className="mx-auto mt-16 max-w-sm space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold">Sign in to ChessOS</h1>
+        <h1 className="text-2xl font-bold">Sign in to Chessus</h1>
         <p className="text-sm text-neutral-400">Works with Chess.com games. Free, no ads.</p>
       </div>
       {error && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{error}</p>}

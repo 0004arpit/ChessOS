@@ -14,5 +14,5 @@ export {
   type MoveClass,
   type SideSummary,
   type WhitePovScore,
-} from "@chessos/core";
+} from "@chessus/core";
 export * from "./config";

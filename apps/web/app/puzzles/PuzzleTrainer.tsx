@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chessboard } from "react-chessboard";
-import type { HighlightSquare } from "@chessos/core";
+import type { HighlightSquare } from "@chessus/core";
 import {
   type PuzzleTab,
   type ReviewOutcome,
@@ -55,7 +55,7 @@ export function PuzzleTrainer({
   mode: PuzzleTab;
   puzzles: TrainerPuzzle[];
   due: number;
-  /** Motif labels from the server (keeps @chessos/core runtime code out of the client bundle). */
+  /** Motif labels from the server (keeps @chessus/core runtime code out of the client bundle). */
   motifLabels: Record<string, string>;
 }) {
   const [index, setIndex] = useState(0);

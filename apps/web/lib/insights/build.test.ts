@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MOVE_CLASSES, TACTIC_MOTIFS } from "@chessos/core";
+import { MOVE_CLASSES, TACTIC_MOTIFS } from "@chessus/core";
 import { Constants } from "@/lib/supabase/database.types";
 import { bookPliesOf } from "@/lib/analysis/view";
 import { parseSummary } from "@/lib/analysis/summary";

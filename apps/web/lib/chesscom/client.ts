@@ -11,8 +11,8 @@ const TIMEOUT_MS = 15_000;
 function userAgent(): string {
   const contact = process.env.CHESSCOM_CONTACT?.trim();
   return contact
-    ? `ChessOS/1.0 (https://chessus.vercel.app; contact: ${contact})`
-    : "ChessOS/1.0 (https://chessus.vercel.app)";
+    ? `Chessus/1.0 (https://chessus.vercel.app; contact: ${contact})`
+    : "Chessus/1.0 (https://chessus.vercel.app)";
 }
 
 export class ChessComError extends Error {

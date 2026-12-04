@@ -4,7 +4,7 @@ import { getSupabasePublicEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "ChessOS · Turn your Chess.com games into personalized tactics training",
+  title: "Chessus · Turn your Chess.com games into personalized tactics training",
   description:
     "Import your Chess.com games, analyze them with Stockfish 19 in your browser, find your recurring tactical weaknesses and train them with spaced-repetition puzzles from your own mistakes.",
 };
@@ -51,7 +51,7 @@ export default async function HomePage() {
   return (
     <div className="space-y-20 py-6">
       <section className="mx-auto max-w-3xl space-y-6 text-center" data-testid="hero">
-        <p className="text-sm font-medium tracking-wide text-sky-400">ChessOS · for players under 2000</p>
+        <p className="text-sm font-medium tracking-wide text-sky-400">Chessus · for players under 2000</p>
         <h1 className="text-5xl font-bold leading-tight tracking-tight">
           Turn your Chess.com games into personalized tactics training
         </h1>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { schedule } from "@chessos/core";
+import { schedule } from "@chessus/core";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
 import { createAdminClient } from "@/lib/supabase/admin";
 

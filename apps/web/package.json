@@ -1,5 +1,5 @@
 {
-  "name": "@chessos/web",
+  "name": "@chessus/web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "perf:measure": "node --env-file-if-exists=.env.local scripts/perf-measure.mjs"
   },
   "dependencies": {
-    "@chessos/core": "workspace:*",
+    "@chessus/core": "workspace:*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "chess.js": "^1.4.0",

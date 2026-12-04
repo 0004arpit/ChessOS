@@ -27,7 +27,7 @@ export interface BenchCase {
   prev?: { fen: string; uci: string };
 }
 
-/** Lichess puzzle themes → ChessOS motifs. */
+/** Lichess puzzle themes → Chessus motifs. */
 export const LICHESS_THEME_MAP: Record<string, BenchMotif> = {
   fork: "fork_or_double_attack",
   pin: "pin_or_skewer",

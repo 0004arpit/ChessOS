@@ -1,5 +1,5 @@
 import { Chess } from "chess.js";
-import type { PuzzleExplanation } from "@chessos/core";
+import type { PuzzleExplanation } from "@chessus/core";
 
 export type PuzzleStatus = "due" | "solved" | "failed";
 export type ReviewOutcome = "solved" | "hint" | "failed";
@@ -7,7 +7,7 @@ export type PuzzleTab = "due" | "solved" | "all";
 
 /**
  * chess.js move object for a UCI string. A local copy of core's `uciMove`, so this client module
- * pulls no runtime code from @chessos/core (keeps the detector/explanation engine out of the bundle).
+ * pulls no runtime code from @chessus/core (keeps the detector/explanation engine out of the bundle).
  */
 export function uciMove(uci: string): { from: string; to: string; promotion?: string } {
   return uci.length > 4 ? { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]! } : { from: uci.slice(0, 2), to: uci.slice(2, 4) };

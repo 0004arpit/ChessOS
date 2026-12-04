@@ -2,11 +2,11 @@
 /**
  * LOCAL performance baseline: server timing, Supabase round trips and first-load JS per route.
  *
- * 1. Seed the heavy account:      pnpm --filter @chessos/web perf:seed
+ * 1. Seed the heavy account:      pnpm --filter @chessus/web perf:seed
  * 2. Build against the counting proxy and start it:
- *      NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 pnpm --filter @chessos/web build
- *      NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 pnpm --filter @chessos/web exec next start -p 3100
- * 3. Measure:                     pnpm --filter @chessos/web perf:measure
+ *      NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 pnpm --filter @chessus/web build
+ *      NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 pnpm --filter @chessus/web exec next start -p 3100
+ * 3. Measure:                     pnpm --filter @chessus/web perf:measure
  *
  * This script runs a small HTTP proxy on PERF_PROXY_PORT (54399) in front of the real local
  * Supabase (NEXT_PUBLIC_SUPABASE_URL from .env.local). Every server-side Supabase call the app

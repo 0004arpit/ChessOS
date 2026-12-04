@@ -1,4 +1,4 @@
-import { moveClassCode } from "@chessos/core";
+import { moveClassCode } from "@chessus/core";
 import type { CriticalMoment } from "./submission";
 
 const BOOK = moveClassCode("book");

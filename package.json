@@ -1,5 +1,5 @@
 {
-  "name": "chessos",
+  "name": "chessus",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.23.0",
@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "pnpm --filter @chessos/web dev",
+    "dev": "pnpm --filter @chessus/web dev",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck && tsc -p scripts/tsconfig.json --noEmit && tsc -p supabase/tests/tsconfig.json --noEmit",
     "test": "pnpm -r run test",
@@ -19,11 +19,11 @@
     "check:chesscom-etag": "tsx scripts/check-chesscom-etag.ts",
     "eval:detectors": "tsx scripts/eval-detectors.ts",
     "check:bundle": "tsx scripts/check-bundle-purity.ts",
-    "perf:seed": "pnpm --filter @chessos/web perf:seed",
-    "perf:measure": "pnpm --filter @chessos/web perf:measure"
+    "perf:seed": "pnpm --filter @chessus/web perf:seed",
+    "perf:measure": "pnpm --filter @chessus/web perf:measure"
   },
   "devDependencies": {
-    "@chessos/core": "workspace:*",
+    "@chessus/core": "workspace:*",
     "@supabase/supabase-js": "^2.119.2",
     "@types/node": "^26.6.11",
     "supabase": "^3.4.0",

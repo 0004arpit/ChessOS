@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import { securityHeaders } from "./lib/security/headers";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@chessos/core"],
+  transpilePackages: ["@chessus/core"],
   poweredByHeader: false,
   // Deliberately NO Cross-Origin-Opener-Policy / Cross-Origin-Embedder-Policy:
   // the lite single-threaded Stockfish build does not need cross-origin isolation,

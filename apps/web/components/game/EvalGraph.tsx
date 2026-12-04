@@ -1,7 +1,7 @@
 "use client";
 
 import { type MouseEvent, useMemo, useRef } from "react";
-import { type MoveClass, formatEval, moveClassFromCode, winPercentFromEval } from "@chessos/core";
+import { type MoveClass, formatEval, moveClassFromCode, winPercentFromEval } from "@chessus/core";
 
 const W = 800;
 const H = 140;

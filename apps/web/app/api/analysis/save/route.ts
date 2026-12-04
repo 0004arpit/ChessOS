@@ -1,4 +1,4 @@
-import { detectTactics, extractPuzzles } from "@chessos/core";
+import { detectTactics, extractPuzzles } from "@chessus/core";
 import { apiError, ok, readJson, requireUser } from "@/lib/api/http";
 import { fenKey } from "@/lib/analysis/fen";
 import { recomputeWeaknesses, replaceGamePuzzles, replaceTacticEvents } from "@/lib/analysis/insights-store";

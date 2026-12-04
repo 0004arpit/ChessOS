@@ -4,7 +4,7 @@ import { DesktopOnly } from "@/components/DesktopOnly";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ChessOS",
+  title: "Chessus",
   description: "Game analysis for Chess.com players under 2000. Engine runs in your browser.",
 };
 

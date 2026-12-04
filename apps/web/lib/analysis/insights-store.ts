@@ -1,5 +1,5 @@
 import "server-only";
-import { DETECTOR_VERSION, type PuzzleCandidate, type TacticEvent, aggregateWeaknesses } from "@chessos/core";
+import { DETECTOR_VERSION, type PuzzleCandidate, type TacticEvent, aggregateWeaknesses } from "@chessus/core";
 import type { AdminClient } from "@/lib/supabase/admin";
 import { fetchAllPages } from "@/lib/supabase/pages";
 
