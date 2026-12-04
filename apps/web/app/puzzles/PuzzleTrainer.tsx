@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Chessboard } from "react-chessboard";
-import type { HighlightSquare } from "@chessus/core";
+import { Chessboard } from "@/components/game/LazyChessboard";
+import type { HighlightSquare, PuzzleExplanation } from "@chessus/core";
 import {
   type PuzzleTab,
   type ReviewOutcome,
@@ -133,6 +133,43 @@ export function PuzzleTrainer({
       )}
     </div>
   );
+}
+
+/** Explanations already fetched in this tab, by puzzle id ("Replay" remounts the board). */
+const explanationCache = new Map<string, PuzzleExplanation>();
+
+type ExplanationState = { status: "loading" } | { status: "ready"; exp: PuzzleExplanation } | { status: "error" };
+
+/**
+ * The explanation for one puzzle, fetched as soon as the puzzle is shown (well before it is
+ * revealed), one request per puzzle shown, cached for the session. It is computed on the server
+ * (/api/puzzles/[id]/explanation), so the engine never ships to the browser.
+ * State is tagged with its puzzle id, so a result can never be shown for a different puzzle.
+ */
+function useExplanation(puzzleId: string): ExplanationState {
+  const [tagged, setTagged] = useState<{ id: string; state: ExplanationState } | null>(null);
+  const cached = explanationCache.get(puzzleId);
+  const state: ExplanationState = cached
+    ? { status: "ready", exp: cached }
+    : tagged?.id === puzzleId
+      ? tagged.state
+      : { status: "loading" };
+  useEffect(() => {
+    if (explanationCache.has(puzzleId)) return;
+    const ctrl = new AbortController();
+    fetch(`/api/puzzles/${puzzleId}/explanation`, { signal: ctrl.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        const { explanation } = (await res.json()) as { explanation: PuzzleExplanation };
+        explanationCache.set(puzzleId, explanation);
+        setTagged({ id: puzzleId, state: { status: "ready", exp: explanation } });
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setTagged({ id: puzzleId, state: { status: "error" } });
+      });
+    return () => ctrl.abort();
+  }, [puzzleId]);
+  return state;
 }
 
 function PuzzleBoard({
@@ -322,13 +359,14 @@ function PuzzleBoard({
   const finished = phase === "solved" || phase === "failed";
   // No spoilers during a live due attempt; practice mode may reveal it at any time.
   const explanationVisible = finished || (practiceMode && showExplanation);
-  const exp = puzzle.explanation;
+  const explanation = useExplanation(puzzle.id);
+  const exp = explanation.status === "ready" ? explanation.exp : null;
 
   const squareStyles: Record<string, React.CSSProperties> = {};
   if (lastMove) {
     for (const s of [lastMove.slice(0, 2), lastMove.slice(2, 4)]) squareStyles[s] = { background: "rgba(250,204,21,0.35)" };
   }
-  if (explanationVisible && !wrong) {
+  if (explanationVisible && !wrong && exp) {
     for (const h of exp.highlightSquares) squareStyles[h.square] = { ...squareStyles[h.square], boxShadow: HIGHLIGHT[h.role] };
   }
   if (selected) squareStyles[selected] = { ...squareStyles[selected], background: "rgba(56,189,248,0.45)" };
@@ -420,19 +458,32 @@ function PuzzleBoard({
         {explanationVisible && (
           <div className="space-y-2 rounded-lg border border-sky-800/50 bg-sky-500/5 p-4 text-sm" data-testid="puzzle-explanation">
             <p className="text-xs uppercase tracking-wide text-sky-300">Why this move?</p>
-            <p className="font-semibold" data-testid="explanation-headline">
-              {exp.headline}
-            </p>
-            <p className="text-neutral-300">{exp.whyBest}</p>
-            {exp.whyPlayedWasBad && (
-              <p className="text-neutral-400" data-testid="explanation-played">
-                Why {playedSan ?? "your move"} missed: {exp.whyPlayedWasBad}
+            {exp ? (
+              <>
+                <p className="font-semibold" data-testid="explanation-headline">
+                  {exp.headline}
+                </p>
+                <p className="text-neutral-300">{exp.whyBest}</p>
+                {exp.whyPlayedWasBad && (
+                  <p className="text-neutral-400" data-testid="explanation-played">
+                    Why {playedSan ?? "your move"} missed: {exp.whyPlayedWasBad}
+                  </p>
+                )}
+                {exp.lineSan.length > 0 && (
+                  <p className="font-mono text-xs text-neutral-300" data-testid="explanation-line">
+                    {formatLineSan(userStart, exp.lineSan)}
+                  </p>
+                )}
+              </>
+            ) : explanation.status === "error" ? (
+              <p className="text-neutral-400" data-testid="explanation-error">
+                Couldn&apos;t load the explanation. The solution line is on the board.
               </p>
-            )}
-            {exp.lineSan.length > 0 && (
-              <p className="font-mono text-xs text-neutral-300" data-testid="explanation-line">
-                {formatLineSan(userStart, exp.lineSan)}
-              </p>
+            ) : (
+              <div className="space-y-2" aria-busy="true" data-testid="explanation-loading">
+                <div className="h-4 w-2/3 animate-pulse rounded bg-neutral-800" />
+                <div className="h-4 w-full animate-pulse rounded bg-neutral-800" />
+              </div>
             )}
           </div>
         )}

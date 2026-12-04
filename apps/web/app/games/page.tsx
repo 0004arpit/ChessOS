@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ColorDot, ResultBadge, StatusBadge } from "@/components/badges";
-import { createClient } from "@/lib/supabase/server";
+import { requirePageSession } from "@/lib/auth/session";
+import { loadOverview } from "@/lib/data/overview";
 import { BatchAnalyzePanel } from "./BatchAnalyzePanel";
 import { ImportPanel } from "./ImportPanel";
 import { PruneGamesPanel } from "./PruneGamesPanel";
@@ -28,11 +28,7 @@ const filtersSchema = z.object({
 type Filters = z.infer<typeof filtersSchema>;
 
 export default async function GamesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login?next=/games");
+  const { supabase, user } = await requirePageSession("/games");
 
   const raw = Object.fromEntries(Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const f = filtersSchema.parse(raw);
@@ -43,6 +39,7 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
       "id, played_at, user_color, result, time_class, time_control, white_username, black_username, white_rating, black_rating, eco, opening, analysis_status, account_id",
       { count: "exact" },
     )
+    .eq("user_id", user.id)
     .order("played_at", { ascending: false })
     .range((f.page - 1) * PAGE_SIZE, f.page * PAGE_SIZE - 1);
   if (f.color) query = query.eq("user_color", f.color);
@@ -51,13 +48,17 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
   if (f.status) query = query.eq("analysis_status", f.status);
   if (f.q) query = query.or(`white_username.ilike.*${f.q}*,black_username.ilike.*${f.q}*`);
 
-  const [{ data: games, count, error }, { data: accounts }, { data: profile }, { count: total }, { count: pendingCount }] = await Promise.all([
+  // One parallel batch: the page of games (exact count for the pager), linked accounts, and the
+  // stored / pending / quota counters from user_overview() (was 3 separate queries).
+  const [{ data: games, count, error }, { data: accounts }, { overview, error: overviewErr }] = await Promise.all([
     query,
-    supabase.from("chess_accounts").select("id, username, last_synced_at").order("created_at"),
-    supabase.from("profiles").select("games_quota").eq("id", user.id).single(),
-    supabase.from("games").select("id", { count: "exact", head: true }),
-    supabase.from("games").select("id", { count: "exact", head: true }).eq("analysis_status", "pending"),
+    supabase.from("chess_accounts").select("id, username, last_synced_at").eq("user_id", user.id).order("created_at"),
+    loadOverview(supabase),
   ]);
+  // Fail loudly (error boundary) rather than show "0 of 0 games stored" when the counters are missing.
+  if (overviewErr) throw new Error(`Could not load your game counters: ${overviewErr}`);
+  const total = overview.games;
+  const pendingCount = overview.pending;
   const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
 
   return (
@@ -66,9 +67,9 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
         <div>
           <h1 className="text-2xl font-bold">Games</h1>
           <p className="text-sm text-neutral-400" data-testid="games-stored">
-            {(total ?? 0).toLocaleString("en-US")} of {(profile?.games_quota ?? 0).toLocaleString("en-US")} games stored
+            {total.toLocaleString("en-US")} of {overview.quota.toLocaleString("en-US")} games stored
           </p>
-          <PruneGamesPanel total={total ?? 0} />
+          <PruneGamesPanel total={total} />
         </div>
         <nav className="flex gap-4 text-sm">
           <Link href="/insights" className="text-sky-400 hover:underline" data-testid="insights-link">
@@ -84,7 +85,7 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
       </header>
 
       <ImportPanel accounts={(accounts ?? []).map((a) => ({ username: a.username, lastSyncedAt: a.last_synced_at }))} />
-      <BatchAnalyzePanel pendingCount={pendingCount ?? 0} />
+      <BatchAnalyzePanel pendingCount={pendingCount} />
 
       <section className="space-y-3">
         <FilterBar f={f} />

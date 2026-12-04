@@ -981,11 +981,25 @@ describe("cleanup_rate_limits RPC", () => {
 // SEC-06: closed-by-default privileges in `public`
 // ---------------------------------------------------------------------------
 describe("public schema privileges (SEC-06)", () => {
-  it("no function in public is executable by anon or authenticated, and future objects default to closed", async () => {
+  // Revised in M2 (20261206090000_perf_read_models.sql): signed-in users may call exactly this
+  // allowlist of read models. Each one must be SECURITY INVOKER (RLS applies) with a pinned
+  // search_path, and none may be callable by anon. Exposing any other function to clients fails
+  // this test until it is added here on purpose and reviewed.
+  const CLIENT_CALLABLE = [
+    "public.insights_examples(integer)",
+    "public.insights_openings()",
+    "public.insights_overall()",
+    "public.puzzle_counts()",
+    "public.user_overview()",
+  ];
+  it("only the allowlisted invoker read models are client-callable, and future objects default to closed", async () => {
     const { data, error } = await admin.rpc("audit_public_grants");
     expect(error).toBeNull();
     expect(data).toEqual({
-      executable_functions: [],
+      executable_functions: CLIENT_CALLABLE,
+      anon_executable: [],
+      client_executable_definer: [],
+      client_executable_unpinned_path: [],
       default_acl_grants: [],
       functions_public_execute_by_default: false,
     });

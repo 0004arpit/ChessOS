@@ -73,6 +73,7 @@ const { POST: cacheLookup } = await import("@/app/api/analysis/cache-lookup/rout
 const { POST: importChessCom } = await import("@/app/api/import/chesscom/route");
 const { POST: importPgn } = await import("@/app/api/import/pgn/route");
 const { POST: reviewPuzzle } = await import("@/app/api/puzzles/review/route");
+const { GET: puzzleExplanation } = await import("@/app/api/puzzles/[id]/explanation/route");
 const { POST: importLink } = await import("@/app/api/import/chesscom-link/route");
 const { POST: pruneGames } = await import("@/app/api/games/prune/route");
 const { GET: pendingGames } = await import("@/app/api/games/pending/route");
@@ -309,6 +310,65 @@ describe("/api/puzzles/review", () => {
     const res = await reviewPuzzle(post({ ...review, outcome: "failed" }));
     const { review: r } = await res.json();
     expect(r).toMatchObject({ intervalDays: 1, repetitions: 0 });
+  });
+});
+
+describe("/api/puzzles/[id]/explanation", () => {
+  const PUZZLE_ID = "44444444-4444-4444-8444-444444444444";
+  const get = (id: string) => puzzleExplanation(new Request(`http://localhost/api/puzzles/${id}/explanation`), { params: Promise.resolve({ id }) });
+  const hangingKnight = {
+    fen: "4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1",
+    setup_move: null,
+    solution: ["d1d5"],
+    played_move: null,
+    motif: "hanging_piece",
+    win_swing: 40,
+  };
+
+  it("401 when signed out, before touching the puzzle or the rate limiter", async () => {
+    userClient = fakeClient({ user: null });
+    adminClient = fakeClient();
+    const res = await get(PUZZLE_ID);
+    expect(res.status).toBe(401);
+    expect(userClient.from).not.toHaveBeenCalled();
+    expect(adminClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("400 for an id that is not a UUID", async () => {
+    userClient = fakeClient({ user: USER });
+    adminClient = fakeClient();
+    const res = await get("../../etc");
+    expect(res.status).toBe(400);
+    expect(userClient.from).not.toHaveBeenCalled();
+  });
+
+  it("404 for a puzzle the user does not own (RLS + user_id filter return no row)", async () => {
+    userClient = fakeClient({ user: USER, tables: { puzzles: { data: null, error: null } } });
+    adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: true, error: null });
+    const res = await get(PUZZLE_ID);
+    expect(res.status).toBe(404);
+    expect(userClient.log).toContain(`puzzles.eq("user_id","${USER.id}")`);
+  });
+
+  it("429 when the hourly explanation budget is spent", async () => {
+    userClient = fakeClient({ user: USER, tables: { puzzles: { data: hangingKnight, error: null } } });
+    adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: false, error: null });
+    const res = await get(PUZZLE_ID);
+    expect(res.status).toBe(429);
+    expect(adminClient.rpc).toHaveBeenCalledWith("hit_rate_limit", expect.objectContaining({ p_bucket: "puzzle_explanation" }));
+  });
+
+  it("200 with the server-computed explanation, never cached", async () => {
+    userClient = fakeClient({ user: USER, tables: { puzzles: { data: hangingKnight, error: null } } });
+    adminClient = fakeClient();
+    adminClient.rpc.mockResolvedValue({ data: true, error: null });
+    const res = await get(PUZZLE_ID);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const { explanation } = await res.json();
+    expect(explanation).toMatchObject({ category: "hanging_piece", headline: "Captures the undefended knight on d5" });
   });
 });
 

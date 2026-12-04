@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { buildInsights, MIN_OPENING_GAMES } from "@/lib/insights/build";
+import {
+  type InsightExampleRow,
+  type InsightOpeningRow,
+  type InsightOverallRow,
+  buildInsights,
+  EXAMPLES_PER_MOTIF,
+  MIN_OPENING_GAMES,
+} from "@/lib/insights/build";
 import { BetaBadge } from "@/components/BetaBadge";
-import { createClient } from "@/lib/supabase/server";
-import { fetchAllPages } from "@/lib/supabase/pages";
+import { requirePageSession } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Insights · Chessus" };
 
@@ -18,51 +23,31 @@ const CONFIDENCE_STYLE = {
 } as const;
 
 export default async function InsightsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login?next=/insights");
+  const { supabase, user } = await requirePageSession("/insights");
   const uid = user.id;
 
-  // Every query runs as the user (RLS) and is also scoped to their id explicitly.
+  // One parallel batch. The SQL functions aggregate in the database (they run as the user, under
+  // RLS, and filter on auth.uid() themselves); weakness_scores is a handful of rows per user.
   let data;
   try {
-    const [games, analyses, events, weaknesses] = await Promise.all([
-      fetchAllPages((from, to) =>
-        supabase
-          .from("games")
-          .select("id, played_at, user_color, result, eco, opening, white_username, black_username")
-          .eq("user_id", uid)
-          .order("id")
-          .range(from, to),
-      ),
-      fetchAllPages((from, to) =>
-        supabase
-          .from("game_analysis")
-          .select("game_id, accuracy_white, accuracy_black, summary")
-          .eq("user_id", uid)
-          .order("game_id")
-          .range(from, to),
-      ),
-      fetchAllPages((from, to) =>
-        supabase
-          .from("tactic_events")
-          .select("game_id, ply, motif, role, eval_swing")
-          .eq("user_id", uid)
-          .order("id")
-          .range(from, to),
-      ),
-      fetchAllPages((from, to) =>
-        supabase
-          .from("weakness_scores")
-          .select("motif, opportunities, misses, events, found, severity, shrunk_score, confidence")
-          .eq("user_id", uid)
-          .order("motif")
-          .range(from, to),
-      ),
+    const [overall, examples, openings, weaknesses] = await Promise.all([
+      supabase.rpc("insights_overall").maybeSingle(),
+      supabase.rpc("insights_examples", { p_per_motif: EXAMPLES_PER_MOTIF }),
+      supabase.rpc("insights_openings"),
+      supabase
+        .from("weakness_scores")
+        .select("motif, opportunities, misses, events, found, severity, shrunk_score, confidence")
+        .eq("user_id", uid)
+        .order("motif"),
     ]);
-    data = buildInsights({ games, analyses, events, weaknesses });
+    for (const r of [overall, examples, openings, weaknesses]) if (r.error) throw new Error(r.error.message);
+    data = buildInsights({
+      // The generated types mark SQL results non-null; avg() over no rows is null, hence the casts.
+      overall: (overall.data as InsightOverallRow | null) ?? null,
+      examples: (examples.data ?? []) as InsightExampleRow[],
+      openings: (openings.data ?? []) as InsightOpeningRow[],
+      weaknesses: weaknesses.data ?? [],
+    });
   } catch (err) {
     console.error("[insights]", err instanceof Error ? err.message : err);
     return (

@@ -1,32 +1,46 @@
 /**
- * Pure aggregation for /insights: overall stats, ranked weaknesses with example positions,
- * and per-opening results. Input rows come from RLS-scoped queries of the user's own data.
+ * Formatting for /insights: overall stats, ranked weaknesses with example positions, and the
+ * top openings. The heavy lifting (scanning every game, analysis and event) happens in SQL
+ * (insights_overall / insights_examples / insights_openings, migration 20261206090000); this module
+ * only rounds, ranks and cuts the already-aggregated rows, so it stays a pure, testable function.
  */
 import { MOTIF_LABELS, type TacticMotif, moveClassCode } from "@chessus/core";
-import { type AnalysisSummary, parseSummary } from "@/lib/analysis/summary";
 
-export interface InsightGame {
-  id: string;
-  played_at: string;
-  user_color: "white" | "black";
-  result: "win" | "loss" | "draw";
-  eco: string | null;
-  opening: string | null;
-  white_username: string | null;
-  black_username: string | null;
-}
-export interface InsightAnalysis {
-  game_id: string;
+/** insights_overall(): one row (null when the user has no profile yet). */
+export interface InsightOverallRow {
+  games: number;
+  analyzed: number;
   accuracy_white: number | null;
   accuracy_black: number | null;
-  summary: unknown;
+  accuracy: number | null;
+  acpl: number | null;
+  moves: number;
+  /** Analyzed games with a well-formed summary. */
+  summarised: number;
+  /** Element-wise sum of the user's side `counts`, indexed like MOVE_CLASSES. */
+  class_counts: number[];
 }
-export interface InsightEvent {
+/** insights_examples(): already ordered (worst first) and cut per motif. */
+export interface InsightExampleRow {
+  motif: TacticMotif;
   game_id: string;
   ply: number;
-  motif: TacticMotif;
   role: "found" | "missed" | "allowed";
   eval_swing: number;
+  opponent: string;
+  played_at: string;
+}
+/** insights_openings(): one row per (label, colour), before the top-N cut. */
+export interface InsightOpeningRow {
+  label: string;
+  color: "white" | "black";
+  eco: string | null;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  analyzed: number;
+  accuracy: number | null;
 }
 export interface InsightWeakness {
   motif: TacticMotif;
@@ -42,7 +56,7 @@ export interface InsightWeakness {
 export interface Example {
   gameId: string;
   ply: number;
-  role: InsightEvent["role"];
+  role: InsightExampleRow["role"];
   swing: number;
   opponent: string;
   playedAt: string;
@@ -93,38 +107,19 @@ export const MIN_OPENING_GAMES = 2;
 export const MAX_OPENINGS = 15;
 export const EXAMPLES_PER_MOTIF = 3;
 
-const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const round1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);
 
 export function buildInsights(input: {
-  games: InsightGame[];
-  analyses: InsightAnalysis[];
-  events: InsightEvent[];
+  overall: InsightOverallRow | null;
+  examples: InsightExampleRow[];
+  openings: InsightOpeningRow[];
   weaknesses: InsightWeakness[];
 }): Insights {
-  const gameById = new Map(input.games.map((g) => [g.id, g]));
-  const analyses = input.analyses.filter((a) => gameById.has(a.game_id));
-  const byGame = new Map(analyses.map((a) => [a.game_id, a]));
-
   // ---- overall ----
-  const accW: number[] = [];
-  const accB: number[] = [];
-  const acpls: number[] = [];
-  let moves = 0;
-  let summarised = 0;
-  const counts = { inaccuracy: 0, mistake: 0, blunder: 0 };
-  for (const a of analyses) {
-    const g = gameById.get(a.game_id)!;
-    const acc = g.user_color === "white" ? a.accuracy_white : a.accuracy_black;
-    if (acc !== null) (g.user_color === "white" ? accW : accB).push(acc);
-    const s: AnalysisSummary | null = parseSummary(a.summary);
-    if (!s) continue;
-    const side = g.user_color === "white" ? s.white : s.black;
-    summarised++;
-    moves += side.moves;
-    if (side.acpl !== null) acpls.push(side.acpl);
-    for (const k of ["inaccuracy", "mistake", "blunder"] as const) counts[k] += side.counts[moveClassCode(k)] ?? 0;
-  }
+  const o = input.overall;
+  const moves = o?.moves ?? 0;
+  const summarised = o?.summarised ?? 0;
+  const classCount = (k: "inaccuracy" | "mistake" | "blunder") => o?.class_counts[moveClassCode(k)] ?? 0;
   const rate = (n: number) => ({
     per100: moves ? round1((n / moves) * 100) : null,
     perGame: summarised ? Math.round((n / summarised) * 100) / 100 : null,
@@ -132,18 +127,10 @@ export function buildInsights(input: {
 
   // ---- weaknesses ----
   const examplesByMotif = new Map<TacticMotif, Example[]>();
-  for (const e of input.events) {
-    const g = gameById.get(e.game_id);
-    if (!g || e.role === "found") continue; // examples show mistakes, not successes
+  for (const e of input.examples) {
+    if (e.role === "found") continue; // examples show mistakes, not successes (SQL excludes them too)
     const list = examplesByMotif.get(e.motif) ?? [];
-    list.push({
-      gameId: e.game_id,
-      ply: e.ply,
-      role: e.role,
-      swing: e.eval_swing,
-      opponent: (g.user_color === "white" ? g.black_username : g.white_username) ?? "Opponent",
-      playedAt: g.played_at,
-    });
+    list.push({ gameId: e.game_id, ply: e.ply, role: e.role, swing: e.eval_swing, opponent: e.opponent, playedAt: e.played_at });
     examplesByMotif.set(e.motif, list);
   }
   const weaknesses = input.weaknesses
@@ -159,66 +146,42 @@ export function buildInsights(input: {
       severity: w.severity,
       score: w.shrunk_score,
       confidence: w.confidence,
-      examples: (examplesByMotif.get(w.motif) ?? [])
-        .sort((a, b) => b.swing - a.swing || b.playedAt.localeCompare(a.playedAt) || a.ply - b.ply)
-        .slice(0, EXAMPLES_PER_MOTIF),
+      examples: (examplesByMotif.get(w.motif) ?? []).slice(0, EXAMPLES_PER_MOTIF),
     }));
 
-  // ---- openings (all games for results, analyzed games for accuracy) ----
-  const groups = new Map<string, Insights["openings"][number] & { accs: number[] }>();
-  for (const g of input.games) {
-    const s = parseSummary(byGame.get(g.id)?.summary);
-    const name = g.opening ?? s?.opening?.name ?? null;
-    const eco = g.eco ?? s?.opening?.eco ?? null;
-    const label = name ?? (eco ? `ECO ${eco}` : "Unknown opening");
-    const key = `${label}|${g.user_color}`;
-    const grp = groups.get(key) ?? {
-      key,
-      eco,
-      name: label,
-      color: g.user_color,
-      games: 0,
-      wins: 0,
-      draws: 0,
-      losses: 0,
-      score: 0,
-      accuracy: null,
-      analyzed: 0,
-      accs: [],
-    };
-    grp.eco ??= eco;
-    grp.games++;
-    if (g.result === "win") grp.wins++;
-    else if (g.result === "draw") grp.draws++;
-    else grp.losses++;
-    const a = byGame.get(g.id);
-    if (a) {
-      grp.analyzed++;
-      const acc = g.user_color === "white" ? a.accuracy_white : a.accuracy_black;
-      if (acc !== null) grp.accs.push(acc);
-    }
-    groups.set(key, grp);
-  }
-  const all = [...groups.values()].map(({ accs, ...o }) => ({
-    ...o,
-    score: Math.round(((o.wins + o.draws / 2) / o.games) * 1000) / 10,
-    accuracy: round1(mean(accs)),
+  // ---- openings ----
+  const all = input.openings.map((r) => ({
+    key: `${r.label}|${r.color}`,
+    eco: r.eco,
+    name: r.label,
+    color: r.color,
+    games: r.games,
+    wins: r.wins,
+    draws: r.draws,
+    losses: r.losses,
+    score: Math.round(((r.wins + r.draws / 2) / r.games) * 1000) / 10,
+    accuracy: round1(r.accuracy),
+    analyzed: r.analyzed,
   }));
-  const frequent = all.filter((o) => o.games >= MIN_OPENING_GAMES);
+  const frequent = all.filter((x) => x.games >= MIN_OPENING_GAMES);
   const openings = (frequent.length ? frequent : all)
     .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name) || a.color.localeCompare(b.color))
     .slice(0, MAX_OPENINGS);
 
   return {
     overall: {
-      games: input.games.length,
-      analyzed: analyses.length,
-      accuracyAsWhite: round1(mean(accW)),
-      accuracyAsBlack: round1(mean(accB)),
-      accuracy: round1(mean([...accW, ...accB])),
-      acpl: acpls.length ? Math.round(mean(acpls)!) : null,
+      games: o?.games ?? 0,
+      analyzed: o?.analyzed ?? 0,
+      accuracyAsWhite: round1(o?.accuracy_white ?? null),
+      accuracyAsBlack: round1(o?.accuracy_black ?? null),
+      accuracy: round1(o?.accuracy ?? null),
+      acpl: o?.acpl === null || o?.acpl === undefined ? null : Math.round(o.acpl),
       moves,
-      rates: { inaccuracy: rate(counts.inaccuracy), mistake: rate(counts.mistake), blunder: rate(counts.blunder) },
+      rates: {
+        inaccuracy: rate(classCount("inaccuracy")),
+        mistake: rate(classCount("mistake")),
+        blunder: rate(classCount("blunder")),
+      },
     },
     weaknesses,
     openings,

@@ -1,44 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { MOTIF_LABELS, type TacticMotif } from "@chessus/core";
 import { BetaBadge } from "@/components/BetaBadge";
 import { ResultBadge, StatusBadge } from "@/components/badges";
-import { createClient } from "@/lib/supabase/server";
-import { fetchAllPages } from "@/lib/supabase/pages";
+import { requirePageSession } from "@/lib/auth/session";
+import { loadOverview } from "@/lib/data/overview";
 import { signOut } from "./actions";
 
 export const metadata: Metadata = { title: "Dashboard · Chessus" };
 
-const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const pct = (n: number | null) => (n === null ? "—" : `${n.toFixed(1)}%`);
 
 export default async function DashboardPage() {
-  const supabase = await createClient();
-  // getUser() asks the Auth server, so a revoked session can't render this page.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login?next=/dashboard");
+  const { supabase, user } = await requirePageSession("/dashboard");
   const uid = user.id;
-  const nowIso = new Date().toISOString();
 
-  // Everything below is read with the user's own client (RLS) and filtered by their id explicitly.
-  const [
-    { data: profile, error: profileErr },
-    { count: totalGames },
-    { count: analyzedCount },
-    { count: puzzleCount },
-    { count: notDueCount },
-    { data: weaknesses },
-    { data: recent },
-    accuracyRows,
-  ] = await Promise.all([
-    supabase.from("profiles").select("role, games_quota").eq("id", uid).single(),
-    supabase.from("games").select("id", { count: "exact", head: true }).eq("user_id", uid),
-    supabase.from("games").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("analysis_status", "done"),
-    supabase.from("puzzles").select("id", { count: "exact", head: true }).eq("user_id", uid),
-    supabase.from("puzzle_reviews").select("puzzle_id", { count: "exact", head: true }).eq("user_id", uid).gt("due_at", nowIso),
+  // One parallel batch, all as the user (RLS) and scoped to their id explicitly. The counters come
+  // from the user_overview() SQL function instead of 5 counts plus a scan of every analysis.
+  const [{ overview, error: overviewErr }, { data: weaknesses }, { data: recent }] = await Promise.all([
+    loadOverview(supabase),
     supabase
       .from("weakness_scores")
       .select("motif, misses, opportunities, shrunk_score, confidence")
@@ -53,13 +33,14 @@ export default async function DashboardPage() {
       .eq("user_id", uid)
       .order("played_at", { ascending: false })
       .limit(5),
-    loadAccuracy(supabase, uid).catch(() => null),
   ]);
 
-  const quota = profile?.games_quota ?? 0;
-  const games = totalGames ?? 0;
-  const analyzed = analyzedCount ?? 0;
-  const due = Math.max(0, (puzzleCount ?? 0) - (notDueCount ?? 0));
+  const quota = overview.quota;
+  const games = overview.games;
+  const analyzed = overview.analyzed;
+  const due = overview.puzzlesDue;
+  // Same display as before: "— / —" with no analyzed games, a bare "—" only when loading failed.
+  const accuracyRows = overviewErr ? null : { white: overview.accuracyWhite, black: overview.accuracyBlack };
 
   return (
     <div className="mx-auto mt-6 max-w-5xl space-y-8">
@@ -67,7 +48,7 @@ export default async function DashboardPage() {
         <div>
           <h1 className="text-2xl font-bold">Dashboard</h1>
           <p className="text-sm text-neutral-500" data-testid="email">
-            {user.email ?? "—"} · <span data-testid="role">{profile?.role ?? "—"}</span>
+            {user.email ?? "—"} · <span data-testid="role">{overview.role ?? "—"}</span>
           </p>
         </div>
         <form action={signOut}>
@@ -76,7 +57,7 @@ export default async function DashboardPage() {
           </button>
         </form>
       </div>
-      {profileErr && <p className="text-sm text-red-400">Could not load your profile: {profileErr.message}</p>}
+      {overviewErr && <p className="text-sm text-red-400">Could not load your profile: {overviewErr}</p>}
 
       {/* ---- stat cards ---- */}
       <section className="grid grid-cols-4 gap-4" data-testid="stat-cards">
@@ -198,29 +179,6 @@ export default async function DashboardPage() {
       )}
     </div>
   );
-}
-
-type Client = Awaited<ReturnType<typeof createClient>>;
-
-/** The user's mean accuracy as White and as Black over analyzed games. */
-async function loadAccuracy(supabase: Client, uid: string): Promise<{ white: number | null; black: number | null }> {
-  const [games, analyses] = await Promise.all([
-    fetchAllPages((from, to) =>
-      supabase.from("games").select("id, user_color").eq("user_id", uid).eq("analysis_status", "done").order("id").range(from, to),
-    ),
-    fetchAllPages((from, to) =>
-      supabase.from("game_analysis").select("game_id, accuracy_white, accuracy_black").eq("user_id", uid).order("game_id").range(from, to),
-    ),
-  ]);
-  const colorOf = new Map(games.map((g) => [g.id, g.user_color]));
-  const white: number[] = [];
-  const black: number[] = [];
-  for (const a of analyses) {
-    const c = colorOf.get(a.game_id);
-    if (c === "white" && a.accuracy_white !== null) white.push(a.accuracy_white);
-    if (c === "black" && a.accuracy_black !== null) black.push(a.accuracy_black);
-  }
-  return { white: mean(white), black: mean(black) };
 }
 
 function Card({ label, testId, children }: { label: string; testId: string; children: React.ReactNode }) {

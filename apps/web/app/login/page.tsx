@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { loginErrorMessage } from "@/lib/auth/login-errors";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { getSupabasePublicEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/auth/session";
 import { LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = { title: "Sign in · Chessus" };
@@ -19,12 +19,10 @@ export default async function LoginPage({
 
   const configured = getSupabasePublicEnv() !== null;
   if (configured) {
-    const supabase = await createClient();
-    // getUser() asks the Auth server (same check as /dashboard). getClaims() only verifies the JWT
-    // locally, so a revoked-but-unexpired session would bounce /login <-> /dashboard forever.
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    // Same helper (and so the same getUser() check) as every protected page. getClaims() only
+    // verifies the JWT locally, so a weaker check here would bounce a revoked-but-unexpired
+    // session between /login and /dashboard forever.
+    const { user } = await getSession();
     if (user) redirect(next);
   }
 

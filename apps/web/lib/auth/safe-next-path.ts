@@ -12,6 +12,8 @@ const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|$)/;
 /** Encoded `.`, `/` or `\` in the path: the same tricks, percent-encoded. */
 const ENCODED_TRICK = /%(2e|2f|5c)/i;
 const SAME_ORIGIN_PATH = /^\/(?![/\\])/;
+/** The sign-in flow itself: /login and /auth/... are never a destination after signing in. */
+const AUTH_FLOW = /^\/(login|auth)(\/|$)/i;
 
 /**
  * A same-origin, path-only redirect target. Rejects absolute URLs, protocol-relative
@@ -44,6 +46,9 @@ export function safeNextPath(raw: string | null | undefined): string {
   if (!parsed.success) return DEFAULT_AFTER_LOGIN;
   const u = new URL(parsed.data, BASE);
   if (u.origin !== BASE) return DEFAULT_AFTER_LOGIN;
+  // Never send a signed-in user back into the sign-in flow: /login redirects signed-in users to
+  // `next`, so next=/login (or /login/, which Next.js redirects to /login) would loop forever.
+  if (AUTH_FLOW.test(u.pathname)) return DEFAULT_AFTER_LOGIN;
   const out = `${u.pathname}${u.search}${u.hash}`;
   return SAME_ORIGIN_PATH.test(out) ? out : DEFAULT_AFTER_LOGIN;
 }

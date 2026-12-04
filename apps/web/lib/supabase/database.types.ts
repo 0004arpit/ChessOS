@@ -173,6 +173,12 @@ isOneToOne: false
       foreignKeyName: "puzzle_reviews_puzzle_id_user_id_fkey"
       columns: ["puzzle_id","user_id"]
 isOneToOne: false
+      referencedRelation: "puzzle_queue"
+      referencedColumns: ["id","user_id"]
+    },{
+      foreignKeyName: "puzzle_reviews_puzzle_id_user_id_fkey"
+      columns: ["puzzle_id","user_id"]
+isOneToOne: false
       referencedRelation: "puzzles"
       referencedColumns: ["id","user_id"]
     },{
@@ -278,7 +284,27 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "puzzle_queue": {
+                  Row: {
+                    "created_at": string,"due_at": string | null,"fen": string,"game_id": string,"has_review": boolean | null,"id": string,"is_due": boolean | null,"is_solved": boolean | null,"last_outcome": string | null,"last_review_at": string | null,"last_seen_at": string | null,"motif": Database["public"]['Enums']["tactic_motif"] | null,"new_created_at": string | null,"new_ply": number | null,"opponent": string | null,"played_at": string | null,"played_move": string | null,"ply": number,"reps": number | null,"setup_move": string | null,"solution": (string)[],"user_id": string,"win_swing": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "puzzles_game_id_user_id_fkey"
+      columns: ["game_id","user_id"]
+isOneToOne: false
+      referencedRelation: "games"
+      referencedColumns: ["id","user_id"]
+    },{
+      foreignKeyName: "puzzles_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Functions: {
             "acquire_import_lease":
@@ -293,11 +319,36 @@ isOneToOne: false
 "hit_rate_limit":
 { Args: { "p_bucket": string,"p_max": number,"p_user_id": string,"p_window_seconds": number }; Returns: boolean
                            },
+"insights_examples":
+{ Args: { "p_per_motif"?: number }; Returns: {
+              "eval_swing": number,"game_id": string,"motif": Database["public"]['Enums']["tactic_motif"],"opponent": string,"played_at": string,"ply": number,"role": Database["public"]['Enums']["tactic_role"]
+            }[]
+                           },
+"insights_openings":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "accuracy": number,"analyzed": number,"color": Database["public"]['Enums']["piece_color"],"draws": number,"eco": string,"games": number,"label": string,"losses": number,"wins": number
+            }[]
+                           },
+"insights_overall":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "accuracy": number,"accuracy_black": number,"accuracy_white": number,"acpl": number,"analyzed": number,"class_counts": (number)[],"games": number,"moves": number,"summarised": number
+            }[]
+                           },
+"puzzle_counts":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "due": number,"motif": Database["public"]['Enums']["tactic_motif"],"solved": number,"total": number
+            }[]
+                           },
 "release_import_lease":
 { Args: { "p_slot": number,"p_user_id": string }; Returns: boolean
                            },
 "replace_game_tactic_events":
 { Args: { "p_events": Json,"p_game_id": string,"p_user_id": string }; Returns: number
+                           },
+"user_overview":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "accuracy_black": number,"accuracy_white": number,"analyzed": number,"games": number,"games_quota": number,"pending": number,"puzzles": number,"puzzles_due": number,"role": Database["public"]['Enums']["user_role"]
+            }[]
                            }
           }
           Enums: {
