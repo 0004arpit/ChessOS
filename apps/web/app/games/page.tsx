@@ -50,11 +50,13 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
 
   // One parallel batch: the page of games (exact count for the pager), linked accounts, and the
   // stored / pending / quota counters from user_overview() (was 3 separate queries).
-  const [{ data: games, count, error }, { data: accounts }, { overview }] = await Promise.all([
+  const [{ data: games, count, error }, { data: accounts }, { overview, error: overviewErr }] = await Promise.all([
     query,
     supabase.from("chess_accounts").select("id, username, last_synced_at").eq("user_id", user.id).order("created_at"),
     loadOverview(supabase),
   ]);
+  // Fail loudly (error boundary) rather than show "0 of 0 games stored" when the counters are missing.
+  if (overviewErr) throw new Error(`Could not load your game counters: ${overviewErr}`);
   const total = overview.games;
   const pendingCount = overview.pending;
   const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Chessboard } from "react-chessboard";
+import { Chessboard } from "@/components/game/LazyChessboard";
 import type { HighlightSquare, PuzzleExplanation } from "@chessus/core";
 import {
   type PuzzleTab,
@@ -141,13 +141,19 @@ const explanationCache = new Map<string, PuzzleExplanation>();
 type ExplanationState = { status: "loading" } | { status: "ready"; exp: PuzzleExplanation } | { status: "error" };
 
 /**
- * The explanation for one puzzle, fetched when the puzzle is shown (well before it is revealed).
- * It is computed on the server (/api/puzzles/[id]/explanation), so the engine never ships to the
- * browser, and only for puzzles the user actually opens.
+ * The explanation for one puzzle, fetched as soon as the puzzle is shown (well before it is
+ * revealed), one request per puzzle shown, cached for the session. It is computed on the server
+ * (/api/puzzles/[id]/explanation), so the engine never ships to the browser.
+ * State is tagged with its puzzle id, so a result can never be shown for a different puzzle.
  */
 function useExplanation(puzzleId: string): ExplanationState {
+  const [tagged, setTagged] = useState<{ id: string; state: ExplanationState } | null>(null);
   const cached = explanationCache.get(puzzleId);
-  const [state, setState] = useState<ExplanationState>(cached ? { status: "ready", exp: cached } : { status: "loading" });
+  const state: ExplanationState = cached
+    ? { status: "ready", exp: cached }
+    : tagged?.id === puzzleId
+      ? tagged.state
+      : { status: "loading" };
   useEffect(() => {
     if (explanationCache.has(puzzleId)) return;
     const ctrl = new AbortController();
@@ -156,10 +162,10 @@ function useExplanation(puzzleId: string): ExplanationState {
         if (!res.ok) throw new Error(String(res.status));
         const { explanation } = (await res.json()) as { explanation: PuzzleExplanation };
         explanationCache.set(puzzleId, explanation);
-        setState({ status: "ready", exp: explanation });
+        setTagged({ id: puzzleId, state: { status: "ready", exp: explanation } });
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) setState({ status: "error" });
+        if (!ctrl.signal.aborted) setTagged({ id: puzzleId, state: { status: "error" } });
       });
     return () => ctrl.abort();
   }, [puzzleId]);

@@ -196,8 +196,9 @@ as $$
   with opening_rows as (
     select g.id, g.user_color, g.result, a.game_id is not null as has_analysis,
            case when g.user_color = 'white' then a.accuracy_white else a.accuracy_black end as acc,
-           coalesce(g.opening, case when s.ok then a.summary -> 'opening' ->> 'name' end) as name,
-           coalesce(g.eco, case when s.ok then a.summary -> 'opening' ->> 'eco' end) as eco
+           -- nullif: an empty string counts as missing, like the JavaScript truthiness checks it replaces
+           coalesce(nullif(g.opening, ''), case when s.ok then nullif(a.summary -> 'opening' ->> 'name', '') end) as name,
+           coalesce(nullif(g.eco, ''), case when s.ok then nullif(a.summary -> 'opening' ->> 'eco', '') end) as eco
       from public.games g
       left join public.game_analysis a on a.game_id = g.id and a.user_id = g.user_id
       cross join lateral (

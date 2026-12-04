@@ -68,4 +68,12 @@ describe("safeNextPath", () => {
     expect(safeNextPath("/games/a.b")).toBe("/games/a.b");
     expect(safeNextPath("/games?file=../x")).toBe("/games?file=../x");
   });
+
+  it("never points back into the sign-in flow (it would loop for a signed-in user)", () => {
+    for (const p of ["/login", "/login/", "/login?next=/login", "/LOGIN", "/auth/callback", "/auth", "/login#x"]) {
+      expect(safeNextPath(p)).toBe(DEFAULT_AFTER_LOGIN);
+    }
+    expect(safeNextPath("/loginhelp")).toBe("/loginhelp");
+    expect(safeNextPath("/games?from=/login")).toBe("/games?from=/login");
+  });
 });

@@ -44,13 +44,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (pErr) return apiError(500, "server_error", "Could not load the puzzle.");
   if (!puzzle) return apiError(404, "not_found", "Puzzle not found.");
 
-  const explanation = explainPuzzle({
-    fen: puzzle.fen,
-    setupMove: puzzle.setup_move,
-    solution: puzzle.solution,
-    playedMove: puzzle.played_move,
-    motif: puzzle.motif,
-    winSwing: puzzle.win_swing,
-  });
-  return ok({ explanation });
+  try {
+    const explanation = explainPuzzle({
+      fen: puzzle.fen,
+      setupMove: puzzle.setup_move,
+      solution: puzzle.solution,
+      playedMove: puzzle.played_move,
+      motif: puzzle.motif,
+      winSwing: puzzle.win_swing,
+    });
+    return ok({ explanation });
+  } catch {
+    // A malformed stored puzzle: same error envelope as every other failure, no internals.
+    return apiError(500, "server_error", "Could not explain this puzzle.");
+  }
 }

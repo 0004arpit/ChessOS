@@ -3,7 +3,7 @@
 import { Chess } from "chess.js";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Chessboard } from "react-chessboard";
+import { Chessboard } from "@/components/game/LazyChessboard";
 import { analyseGame, formatEval, moveClassFromCode } from "@chessus/core";
 import { ResultBadge } from "@/components/badges";
 import { AnalyzePanel } from "@/components/game/AnalyzePanel";
