@@ -3,7 +3,7 @@ import { MOVE_CLASSES, TACTIC_MOTIFS } from "@chessus/core";
 import { Constants } from "@/lib/supabase/database.types";
 import { bookPliesOf } from "@/lib/analysis/view";
 import { parseSummary } from "@/lib/analysis/summary";
-import { type InsightGame, buildInsights } from "./build";
+import { type InsightExampleRow, type InsightOpeningRow, type InsightOverallRow, buildInsights } from "./build";
 
 const counts = (o: Partial<Record<(typeof MOVE_CLASSES)[number], number>>) => MOVE_CLASSES.map((c) => o[c] ?? 0);
 const summary = (white: { acpl: number; moves: number; c: number[] }, black: { acpl: number; moves: number; c: number[] }) => ({
@@ -14,72 +14,68 @@ const summary = (white: { acpl: number; moves: number; c: number[] }, black: { a
   black: { acpl: black.acpl, moves: black.moves, counts: black.c },
 });
 
-const game = (id: string, o: Partial<InsightGame> = {}): InsightGame => ({
-  id,
-  played_at: "2026-11-01T00:00:00Z",
-  user_color: "white",
-  result: "win",
-  eco: null,
-  opening: null,
-  white_username: "me",
-  black_username: `opp-${id}`,
+// Aggregation itself now runs in SQL (supabase/tests/read-models.test.ts checks it on the same
+// fixture the old JavaScript version used). These tests cover the formatting on top of it.
+const overall: InsightOverallRow = {
+  games: 4,
+  analyzed: 3,
+  accuracy_white: 85,
+  accuracy_black: 75,
+  accuracy: 81.66666,
+  acpl: 30.4,
+  moves: 75,
+  summarised: 3,
+  class_counts: counts({ inaccuracy: 3, mistake: 2, blunder: 2 }),
+};
+const example = (motif: InsightExampleRow["motif"], game_id: string, ply: number, eval_swing: number, o: Partial<InsightExampleRow> = {}): InsightExampleRow => ({
+  motif,
+  game_id,
+  ply,
+  role: "allowed",
+  eval_swing,
+  opponent: `opp-${game_id}`,
+  played_at: "2026-11-01T00:00:00+00:00",
   ...o,
 });
+const opening = (label: string, o: Partial<InsightOpeningRow> = {}): InsightOpeningRow => ({
+  label,
+  color: "white",
+  eco: null,
+  games: 1,
+  wins: 1,
+  draws: 0,
+  losses: 0,
+  analyzed: 0,
+  accuracy: null,
+  ...o,
+});
+const empty = { overall: null, examples: [], openings: [], weaknesses: [] };
 
 describe("buildInsights", () => {
-  const games = [
-    game("g1", { opening: "Sicilian Defense", eco: "B20", result: "loss" }),
-    game("g2", { opening: "Sicilian Defense", eco: "B20", result: "draw" }),
-    game("g3", { user_color: "black", white_username: "opp-g3", black_username: "me" }), // opening from the summary
-    game("g4", { opening: "Sicilian Defense", eco: "B20", result: "win" }), // not analyzed
-  ];
-  const analyses = [
-    {
-      game_id: "g1",
-      accuracy_white: 80,
-      accuracy_black: 60,
-      summary: summary({ acpl: 40, moves: 20, c: counts({ blunder: 2, mistake: 1 }) }, { acpl: 90, moves: 20, c: counts({ blunder: 5 }) }),
-    },
-    {
-      game_id: "g2",
-      accuracy_white: 90,
-      accuracy_black: 70,
-      summary: summary({ acpl: 20, moves: 30, c: counts({ inaccuracy: 3 }) }, { acpl: 50, moves: 30, c: counts({}) }),
-    },
-    {
-      game_id: "g3",
-      accuracy_white: 50,
-      accuracy_black: 75,
-      summary: summary({ acpl: 99, moves: 25, c: counts({ blunder: 9 }) }, { acpl: 30, moves: 25, c: counts({ mistake: 1 }) }),
-    },
-    { game_id: "foreign", accuracy_white: 1, accuracy_black: 1, summary: null }, // not one of the user's games: ignored
-  ];
-
-  it("computes overall stats from the user's side only", () => {
-    const { overall } = buildInsights({ games, analyses, events: [], weaknesses: [] });
-    expect(overall.games).toBe(4);
-    expect(overall.analyzed).toBe(3);
-    expect(overall.accuracyAsWhite).toBe(85);
-    expect(overall.accuracyAsBlack).toBe(75);
-    expect(overall.accuracy).toBeCloseTo(81.7, 1);
-    expect(overall.acpl).toBe(30); // (40 + 20 + 30) / 3
-    expect(overall.moves).toBe(75);
-    expect(overall.rates.blunder).toEqual({ per100: 2.7, perGame: 0.67 });
-    expect(overall.rates.mistake.perGame).toBe(0.67);
-    expect(overall.rates.inaccuracy.per100).toBe(4);
+  it("rounds the overall stats and turns class counts into rates", () => {
+    const { overall: o } = buildInsights({ ...empty, overall });
+    expect(o.games).toBe(4);
+    expect(o.analyzed).toBe(3);
+    expect(o.accuracyAsWhite).toBe(85);
+    expect(o.accuracyAsBlack).toBe(75);
+    expect(o.accuracy).toBe(81.7);
+    expect(o.acpl).toBe(30);
+    expect(o.moves).toBe(75);
+    expect(o.rates.blunder).toEqual({ per100: 2.7, perGame: 0.67 });
+    expect(o.rates.mistake.perGame).toBe(0.67);
+    expect(o.rates.inaccuracy.per100).toBe(4);
   });
 
-  it("ranks weaknesses by score and links each to its worst examples", () => {
+  it("ranks weaknesses by score, drops motifs never missed, and keeps the worst examples in SQL order", () => {
     const { weaknesses } = buildInsights({
-      games,
-      analyses,
-      events: [
-        { game_id: "g1", ply: 21, motif: "hanging_piece", role: "allowed", eval_swing: 30 },
-        { game_id: "g2", ply: 9, motif: "hanging_piece", role: "missed", eval_swing: 50 },
-        { game_id: "g1", ply: 31, motif: "hanging_piece", role: "allowed", eval_swing: 10 },
-        { game_id: "g1", ply: 41, motif: "hanging_piece", role: "allowed", eval_swing: 5 },
-        { game_id: "g3", ply: 12, motif: "fork_or_double_attack", role: "allowed", eval_swing: 40 },
-        { game_id: "g2", ply: 30, motif: "hanging_piece", role: "found", eval_swing: 90 }, // not an example
+      ...empty,
+      examples: [
+        example("hanging_piece", "g2", 9, 50, { role: "missed" }),
+        example("hanging_piece", "g1", 21, 30),
+        example("hanging_piece", "g1", 31, 10),
+        example("hanging_piece", "g1", 41, 5), // a 4th example is cut
+        example("fork_or_double_attack", "g3", 12, 40),
+        example("hanging_piece", "g2", 30, 90, { role: "found" }), // never an example
       ],
       weaknesses: [
         { motif: "fork_or_double_attack", opportunities: 3, misses: 1, events: 1, found: 0, severity: 40, shrunk_score: 0.27, confidence: "low" },
@@ -94,11 +90,17 @@ describe("buildInsights", () => {
     expect(weaknesses[1]!.examples[0]).toMatchObject({ gameId: "g3", ply: 12, opponent: "opp-g3" });
   });
 
-  it("groups openings by name and colour, with W/D/L, score and analyzed-only accuracy", () => {
-    const { openings } = buildInsights({ games, analyses, events: [], weaknesses: [] });
-    // Only the Sicilian has >= 2 games, so the single Italian game is filtered out.
+  it("scores openings, keeps those with >= 2 games, most played first", () => {
+    const { openings } = buildInsights({
+      ...empty,
+      openings: [
+        opening("Italian Game", { color: "black", eco: "C50", analyzed: 1, accuracy: 75 }),
+        opening("Sicilian Defense", { eco: "B20", games: 3, wins: 1, draws: 1, losses: 1, analyzed: 2, accuracy: 85.04 }),
+      ],
+    });
     expect(openings).toHaveLength(1);
     expect(openings[0]).toMatchObject({
+      key: "Sicilian Defense|white",
       name: "Sicilian Defense",
       eco: "B20",
       color: "white",
@@ -112,13 +114,13 @@ describe("buildInsights", () => {
     });
   });
 
-  it("falls back to every opening (and the book's opening name) when nothing has 2 games", () => {
-    const { openings } = buildInsights({ games: [games[2]!], analyses, events: [], weaknesses: [] });
+  it("falls back to every opening when nothing has 2 games", () => {
+    const { openings } = buildInsights({ ...empty, openings: [opening("Italian Game", { color: "black", eco: "C50", analyzed: 1, accuracy: 75 })] });
     expect(openings).toEqual([expect.objectContaining({ name: "Italian Game", eco: "C50", color: "black", accuracy: 75 })]);
   });
 
-  it("handles a user with no games", () => {
-    const r = buildInsights({ games: [], analyses: [], events: [], weaknesses: [] });
+  it("handles a user with no games (or no overview row)", () => {
+    const r = buildInsights(empty);
     expect(r.overall).toMatchObject({ games: 0, analyzed: 0, accuracy: null, acpl: null });
     expect(r.overall.rates.blunder).toEqual({ per100: null, perGame: null });
     expect(r.openings).toEqual([]);

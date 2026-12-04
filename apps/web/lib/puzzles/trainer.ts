@@ -1,5 +1,4 @@
 import { Chess } from "chess.js";
-import type { PuzzleExplanation } from "@chessus/core";
 
 export type PuzzleStatus = "due" | "solved" | "failed";
 export type ReviewOutcome = "solved" | "hint" | "failed";
@@ -36,8 +35,6 @@ export interface TrainerPuzzle {
   lastReviewAt: string | null;
   opponent: string | null;
   playedAt: string | null;
-  /** Computed on the server (explainPuzzle) and serialized into the page props. */
-  explanation: PuzzleExplanation;
 }
 
 /**

@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getSupabasePublicEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Chessus · Turn your Chess.com games into personalized tactics training",
@@ -32,22 +30,9 @@ const FEATURES = [
   },
 ] as const;
 
-export default async function HomePage() {
-  // Public page: the session (if any) only decides which button to show. Without Supabase env vars
-  // (fresh checkout) or when the auth lookup fails, render the signed-out view instead of a 500.
-  let user: { id: string } | null = null;
-  if (getSupabasePublicEnv()) {
-    try {
-      const supabase = await createClient();
-      user = (await supabase.auth.getUser()).data.user;
-    } catch {
-      user = null;
-    }
-  }
-  const cta = user
-    ? { href: "/dashboard", label: "Go to Dashboard →" }
-    : { href: "/login", label: "Get started — sign in" };
-
+export default function HomePage() {
+  // Static page: no session lookup, so it is prerendered and served from the CDN. The CTA goes to
+  // the dashboard either way; the proxy sends signed-out visitors to /login?next=/dashboard.
   return (
     <div className="space-y-20 py-6">
       <section className="mx-auto max-w-3xl space-y-6 text-center" data-testid="hero">
@@ -61,13 +46,13 @@ export default async function HomePage() {
         </p>
         <div className="flex items-center justify-center gap-4">
           <Link
-            href={cta.href}
+            href="/dashboard"
             className="rounded-lg bg-sky-600 px-6 py-3 text-base font-semibold hover:bg-sky-500"
             data-testid="landing-cta"
           >
-            {cta.label}
+            Open Chessus →
           </Link>
-          {!user && <span className="text-sm text-neutral-500">Free · email magic link or Google / GitHub</span>}
+          <span className="text-sm text-neutral-500">Free · email magic link or Google / GitHub</span>
         </div>
       </section>
 

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { z } from "zod";
 import { analysisFromRow } from "@/lib/analysis/view";
-import { createClient } from "@/lib/supabase/server";
+import { requirePageSession } from "@/lib/auth/session";
 import { GameViewer } from "./GameViewer";
 
 export const metadata: Metadata = { title: "Game · Chessus" };
@@ -24,11 +24,7 @@ export default async function GamePage({
   const parsedPly = plyParam.safeParse(Array.isArray(rawPly) ? rawPly[0] : rawPly);
   const initialPly = parsedPly.success ? parsedPly.data : 0;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect(`/login?next=/games/${id}`);
+  const { supabase, user } = await requirePageSession(`/games/${id}`);
 
   // RLS: another user's game id simply returns no row -> 404 (no existence leak).
   const [{ data: game }, { data: analysis }] = await Promise.all([
@@ -38,11 +34,13 @@ export default async function GamePage({
         "id, pgn, played_at, user_color, result, time_class, time_control, white_username, black_username, white_rating, black_rating, eco, opening, platform_game_url",
       )
       .eq("id", id)
+      .eq("user_id", user.id)
       .maybeSingle(),
     supabase
       .from("game_analysis")
       .select("engine_id, depth, evals, best_moves, classes, accuracy_white, accuracy_black, critical")
       .eq("game_id", id)
+      .eq("user_id", user.id)
       .maybeSingle(),
   ]);
   if (!game) notFound();
