@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { type MoveClass, moveClassFromCode } from "@chessos/core";
+import { type MoveClass, moveClassFromCode } from "@chessus/core";
 import type { GamePosition } from "@/lib/analysis/positions";
 
 export const CLASS_MARK: Partial<Record<MoveClass, { mark: string; className: string }>> = {

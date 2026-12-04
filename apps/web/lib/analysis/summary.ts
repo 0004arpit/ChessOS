@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MOVE_CLASSES, type GameReport, type Opening, type SideSummary } from "@chessos/core";
+import { MOVE_CLASSES, type GameReport, type Opening, type SideSummary } from "@chessus/core";
 
 /**
  * game_analysis.summary (jsonb): per-side ACPL / class counts, book length and the detected

@@ -6,7 +6,7 @@ import { analysisFromRow } from "@/lib/analysis/view";
 import { createClient } from "@/lib/supabase/server";
 import { GameViewer } from "./GameViewer";
 
-export const metadata: Metadata = { title: "Game · ChessOS" };
+export const metadata: Metadata = { title: "Game · Chessus" };
 
 /** `?ply=N` opens the board at that ply (links from /insights). Invalid values are ignored. */
 const plyParam = z.coerce.number().int().min(0).max(2000);

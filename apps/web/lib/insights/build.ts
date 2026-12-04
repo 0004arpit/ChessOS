@@ -2,7 +2,7 @@
  * Pure aggregation for /insights: overall stats, ranked weaknesses with example positions,
  * and per-opening results. Input rows come from RLS-scoped queries of the user's own data.
  */
-import { MOTIF_LABELS, type TacticMotif, moveClassCode } from "@chessos/core";
+import { MOTIF_LABELS, type TacticMotif, moveClassCode } from "@chessus/core";
 import { type AnalysisSummary, parseSummary } from "@/lib/analysis/summary";
 
 export interface InsightGame {

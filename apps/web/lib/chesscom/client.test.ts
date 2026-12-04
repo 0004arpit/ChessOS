@@ -26,14 +26,14 @@ async function caught(p: Promise<unknown>): Promise<ChessComError> {
 }
 
 describe("chess.com client", () => {
-  it("sends the ChessOS User-Agent and returns games + ETag on 200", async () => {
+  it("sends the Chessus User-Agent and returns games + ETag on 200", async () => {
     fetchMock.mockResolvedValueOnce(json({ games: [{ url: "x" }] }, { headers: { etag: 'W/"abc"' } }));
     const r = await fetchMonth("bob", "2026-10", null);
     expect(r).toEqual({ notModified: false, games: [{ url: "x" }], etag: 'W/"abc"' });
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://api.chess.com/pub/player/bob/games/2026/10");
     const headers = init?.headers as Record<string, string>;
-    expect(headers["User-Agent"]).toMatch(/^ChessOS\/1\.0 \(https:\/\/chessus\.vercel\.app/);
+    expect(headers["User-Agent"]).toMatch(/^Chessus\/1\.0 \(https:\/\/chessus\.vercel\.app/);
     expect(headers["If-None-Match"]).toBeUndefined();
   });
 

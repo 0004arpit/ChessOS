@@ -185,7 +185,7 @@ importers:
 
   .:
     devDependencies:
-      '@chessos/core':
+      '@chessus/core':
         specifier: workspace:*
         version: link:packages/core
       '@supabase/supabase-js':
@@ -209,7 +209,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@chessos/core':
+      '@chessus/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@supabase/ssr':

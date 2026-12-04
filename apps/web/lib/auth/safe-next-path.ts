@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const DEFAULT_AFTER_LOGIN = "/dashboard";
 
-const BASE = "http://chessos.invalid";
+const BASE = "http://chessus.invalid";
 
 /** Path part only: everything before the first `?` or `#`. */
 const pathPart = (p: string) => p.split(/[?#]/, 1)[0] ?? "";

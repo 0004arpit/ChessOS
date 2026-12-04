@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { MOTIF_LABELS, TACTIC_MOTIFS, type TacticMotif, explainPuzzle } from "@chessos/core";
+import { MOTIF_LABELS, TACTIC_MOTIFS, type TacticMotif, explainPuzzle } from "@chessus/core";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/pages";
 import type { PuzzleStatus, PuzzleTab, ReviewOutcome, TrainerPuzzle } from "@/lib/puzzles/trainer";
 import { PuzzleTrainer } from "./PuzzleTrainer";
 
-export const metadata: Metadata = { title: "Puzzles · ChessOS" };
+export const metadata: Metadata = { title: "Puzzles · Chessus" };
 
 /** Puzzles handed to the trainer per page load on the Due tab. */
 const SESSION_SIZE = 20;

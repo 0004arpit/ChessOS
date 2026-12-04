@@ -6,7 +6,7 @@ import { BetaBadge } from "@/components/BetaBadge";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/pages";
 
-export const metadata: Metadata = { title: "Insights · ChessOS" };
+export const metadata: Metadata = { title: "Insights · Chessus" };
 
 const pct = (n: number | null, digits = 1) => (n === null ? "—" : `${n.toFixed(digits)}%`);
 const num = (n: number | null, digits = 0) => (n === null ? "—" : n.toFixed(digits));

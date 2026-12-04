@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATE_BASE, moveClassFromCode } from "@chessos/core";
+import { MATE_BASE, moveClassFromCode } from "@chessus/core";
 import { replayPgn } from "./positions";
 import { analysisSubmissionSchema, legalPvPrefix, validateSubmission } from "./submission";
 

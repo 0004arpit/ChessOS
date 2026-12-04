@@ -12,7 +12,7 @@
  */
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { BUILTIN_CASES, type BenchCase, type BenchReport, caseFromLichessRow, runBenchmark } from "@chessos/core";
+import { BUILTIN_CASES, type BenchCase, type BenchReport, caseFromLichessRow, runBenchmark } from "@chessus/core";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);

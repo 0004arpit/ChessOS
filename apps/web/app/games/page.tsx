@@ -8,7 +8,7 @@ import { BatchAnalyzePanel } from "./BatchAnalyzePanel";
 import { ImportPanel } from "./ImportPanel";
 import { PruneGamesPanel } from "./PruneGamesPanel";
 
-export const metadata: Metadata = { title: "Games · ChessOS" };
+export const metadata: Metadata = { title: "Games · Chessus" };
 
 const PAGE_SIZE = 25;
 

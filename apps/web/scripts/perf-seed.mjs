@@ -3,7 +3,7 @@
  * LOCAL-ONLY performance fixture: creates (or recreates) one heavy account so page timings are
  * measured on realistic volumes, not the handful of games a dev account has.
  *
- *   pnpm --filter @chessos/web perf:seed      (needs `pnpm db:start` and apps/web/.env.local)
+ *   pnpm --filter @chessus/web perf:seed      (needs `pnpm db:start` and apps/web/.env.local)
  *
  * The account gets 1,500 games (600 analyzed), their analyses and tactic events, the puzzles of
  * those games (half with review history) and a weakness profile. Rows are cloned from the games

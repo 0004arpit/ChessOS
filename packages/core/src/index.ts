@@ -1,5 +1,5 @@
 /**
- * @chessos/core — pure TypeScript chess analysis logic.
+ * @chessus/core — pure TypeScript chess analysis logic.
  * Must stay free of React, Supabase, DOM and Node-only APIs.
  */
 export * from "./win";

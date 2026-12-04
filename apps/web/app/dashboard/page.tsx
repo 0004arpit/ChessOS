@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { MOTIF_LABELS, type TacticMotif } from "@chessos/core";
+import { MOTIF_LABELS, type TacticMotif } from "@chessus/core";
 import { BetaBadge } from "@/components/BetaBadge";
 import { ResultBadge, StatusBadge } from "@/components/badges";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/pages";
 import { signOut } from "./actions";
 
-export const metadata: Metadata = { title: "Dashboard · ChessOS" };
+export const metadata: Metadata = { title: "Dashboard · Chessus" };
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const pct = (n: number | null) => (n === null ? "—" : `${n.toFixed(1)}%`);
@@ -118,7 +118,7 @@ export default async function DashboardPage() {
 
       {games === 0 ? (
         <section className="rounded-lg border border-neutral-800 p-6 text-sm" data-testid="dashboard-empty">
-          <p className="text-base font-semibold">Welcome to ChessOS.</p>
+          <p className="text-base font-semibold">Welcome to Chessus.</p>
           <p className="mt-1 text-neutral-400">
             Start by importing your Chess.com games or uploading a PGN. Then analyze them to get your accuracy, weaknesses
             and personal puzzles.

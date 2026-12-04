@@ -1,4 +1,4 @@
-import type { GameReport, SideSummary } from "@chessos/core";
+import type { GameReport, SideSummary } from "@chessus/core";
 
 const ROWS: { key: keyof SideSummary["counts"]; label: string; className: string }[] = [
   { key: "book", label: "Book", className: "text-neutral-500" },

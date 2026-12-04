@@ -1,7 +1,7 @@
 import { CACHE_LOOKUP_MAX, ENGINE_ID, type AnalysisDepth } from "./config";
 import { normalizeFen, sideToMove } from "./fen";
 import type { GamePosition } from "./positions";
-import { encodeEval } from "@chessos/core";
+import { encodeEval } from "@chessus/core";
 import type { StockfishEngine } from "@/lib/engine/stockfish";
 import type { AnalysisView } from "./view";
 

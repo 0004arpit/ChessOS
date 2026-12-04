@@ -4,7 +4,7 @@
   // https://supabase.com/docs/guides/local-development/cli/config
   // A string used to distinguish different Supabase projects on the same host. Defaults to the
   // working directory name when running `supabase init`.
-  "project_id": "ChessOS",
+  "project_id": "chessus",
 
   "api": {
     "enabled": true,
@@ -398,7 +398,7 @@
         // If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
         "email_optional": false
       },
-      // ChessOS sign-in providers. Off by default so `supabase start` works without credentials.
+      // Chessus sign-in providers. Off by default so `supabase start` works without credentials.
       // To test locally: create an OAuth app whose callback is http://127.0.0.1:54321/auth/v1/callback,
       // export the env vars below (see .env.example), set "enabled": true, and restart.
       "github": {

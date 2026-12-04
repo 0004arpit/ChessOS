@@ -1,4 +1,4 @@
-import { formatEval, winPercentFromEval } from "@chessos/core";
+import { formatEval, winPercentFromEval } from "@chessus/core";
 
 /** Vertical eval bar; White's share fills from White's side of the board. */
 export function EvalBar({ value, orientation }: { value: number | null; orientation: "white" | "black" }) {

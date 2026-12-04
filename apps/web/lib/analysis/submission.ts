@@ -10,7 +10,7 @@ import {
   moveClassCode,
   type GameReport,
   type Opening,
-} from "@chessos/core";
+} from "@chessus/core";
 import { ANALYSIS_DEPTHS, ENGINE_ID, MAX_PV } from "./config";
 import { sideToMove } from "./fen";
 import type { GamePosition } from "./positions";
