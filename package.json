@@ -18,7 +18,9 @@
     "db:types": "supabase gen types --lang typescript --schema public > apps/web/lib/supabase/database.types.ts",
     "check:chesscom-etag": "tsx scripts/check-chesscom-etag.ts",
     "eval:detectors": "tsx scripts/eval-detectors.ts",
-    "check:bundle": "tsx scripts/check-bundle-purity.ts"
+    "check:bundle": "tsx scripts/check-bundle-purity.ts",
+    "perf:seed": "pnpm --filter @chessos/web perf:seed",
+    "perf:measure": "pnpm --filter @chessos/web perf:measure"
   },
   "devDependencies": {
     "@chessos/core": "workspace:*",

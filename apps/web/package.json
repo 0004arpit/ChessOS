@@ -11,7 +11,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "perf:seed": "node --env-file-if-exists=.env.local scripts/perf-seed.mjs",
+    "perf:measure": "node --env-file-if-exists=.env.local scripts/perf-measure.mjs"
   },
   "dependencies": {
     "@chessos/core": "workspace:*",

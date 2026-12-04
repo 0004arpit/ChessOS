@@ -1,9 +1,31 @@
-_agent_logs/
+# --- Agent / internal files (never commit) ---
 logs/
+_agent_logs/
+_private_docs/
+MUST_FOLLOW_AGENT.md
+CLAUDE.md
 CLAUDE.local.md
+AGENTS.md
+CODEX.md
+GEMINI.md
+.cursorrules
+.claude/
 .agents/
 
-# deps & build
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+
+# --- Deps & build ---
 node_modules/
 .next/
 out/
@@ -14,10 +36,5 @@ coverage/
 # Stockfish engine files are copied from node_modules at predev/prebuild
 apps/web/public/stockfish/
 
-# env
-.env
-.env*.local
-
-# Env files
-.env*
-!.env.example
+# Local performance baseline output (see scripts/perf/)
+perf-results/
