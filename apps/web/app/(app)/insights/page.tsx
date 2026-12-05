@@ -138,7 +138,7 @@ export default async function InsightsPage() {
                     {w.examples.map((e) => (
                       <li key={`${e.gameId}:${e.ply}`}>
                         <Link
-                          href={`/games/${e.gameId}?ply=${e.ply}`}
+                          href={`/games/${e.gameId}?ply=${e.ply}&from=insights`}
                           className="inline-block rounded border border-neutral-700 px-2 py-1 hover:bg-neutral-800"
                           data-testid="weakness-example"
                         >
@@ -208,20 +208,7 @@ export default async function InsightsPage() {
 
 function Header() {
   return (
-    <div className="flex items-center justify-between">
-      <h1 className="text-2xl font-bold">Insights</h1>
-      <nav className="flex gap-4 text-sm">
-        <Link href="/puzzles" className="text-sky-400 hover:underline" data-testid="puzzles-link">
-          Puzzles
-        </Link>
-        <Link href="/games" className="text-sky-400 hover:underline">
-          Games
-        </Link>
-        <Link href="/dashboard" className="text-sky-400 hover:underline">
-          Dashboard
-        </Link>
-      </nav>
-    </div>
+    <h1 className="text-2xl font-bold">Insights</h1>
   );
 }
 

@@ -208,19 +208,6 @@ export default async function PuzzlesPage({
 
 function Header() {
   return (
-    <div className="flex items-center justify-between">
-      <h1 className="text-2xl font-bold">Puzzles</h1>
-      <nav className="flex gap-4 text-sm">
-        <Link href="/insights" className="text-sky-400 hover:underline">
-          Insights
-        </Link>
-        <Link href="/games" className="text-sky-400 hover:underline">
-          Games
-        </Link>
-        <Link href="/dashboard" className="text-sky-400 hover:underline">
-          Dashboard
-        </Link>
-      </nav>
-    </div>
+    <h1 className="text-2xl font-bold">Puzzles</h1>
   );
 }

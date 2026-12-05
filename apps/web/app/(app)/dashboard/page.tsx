@@ -5,7 +5,6 @@ import { BetaBadge } from "@/components/BetaBadge";
 import { ResultBadge, StatusBadge } from "@/components/badges";
 import { requirePageSession } from "@/lib/auth/session";
 import { loadOverview } from "@/lib/data/overview";
-import { signOut } from "./actions";
 
 export const metadata: Metadata = { title: "Dashboard · Chessus" };
 
@@ -51,11 +50,6 @@ export default async function DashboardPage() {
             {user.email ?? "—"} · <span data-testid="role">{overview.role ?? "—"}</span>
           </p>
         </div>
-        <form action={signOut}>
-          <button type="submit" className="rounded border border-neutral-600 px-4 py-2 text-sm hover:bg-neutral-900">
-            Sign out
-          </button>
-        </form>
       </div>
       {overviewErr && <p className="text-sm text-red-400">Could not load your profile: {overviewErr}</p>}
 

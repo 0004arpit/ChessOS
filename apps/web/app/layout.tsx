@@ -8,13 +8,18 @@ export const metadata: Metadata = {
   description: "Game analysis for Chess.com players under 2000. Engine runs in your browser.",
 };
 
+/** Every route group layout renders <main id="main">, the skip link's target. */
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="antialiased">
-        <DesktopOnly>
-          <main className="mx-auto max-w-6xl px-8 py-10">{children}</main>
-        </DesktopOnly>
+      <body className="bg-canvas text-fg antialiased">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-control focus:bg-fg focus:px-3 focus:py-2 focus:text-label focus:text-canvas"
+        >
+          Skip to content
+        </a>
+        <DesktopOnly>{children}</DesktopOnly>
       </body>
     </html>
   );
