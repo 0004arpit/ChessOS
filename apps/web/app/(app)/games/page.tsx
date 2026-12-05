@@ -71,6 +71,15 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
           </p>
           <PruneGamesPanel total={total} />
         </div>
+        {/* Next steps in the flow (import → analyze → insights → puzzles), not a second nav. */}
+        <p className="flex gap-4 text-sm text-neutral-400">
+          <Link href="/insights" className="text-sky-400 hover:underline" data-testid="insights-link">
+            See your insights →
+          </Link>
+          <Link href="/puzzles" className="text-sky-400 hover:underline" data-testid="puzzles-link">
+            Train puzzles →
+          </Link>
+        </p>
       </header>
 
       <ImportPanel accounts={(accounts ?? []).map((a) => ({ username: a.username, lastSyncedAt: a.last_synced_at }))} />

@@ -208,7 +208,12 @@ export default async function InsightsPage() {
 
 function Header() {
   return (
-    <h1 className="text-2xl font-bold">Insights</h1>
+    <div className="flex items-baseline justify-between">
+      <h1 className="text-2xl font-bold">Insights</h1>
+      <Link href="/puzzles" className="text-sm text-sky-400 hover:underline" data-testid="puzzles-link">
+        Train puzzles →
+      </Link>
+    </div>
   );
 }
 

@@ -56,7 +56,7 @@ describe("auth redirect symmetry (revoked-session loop)", () => {
 describe("sign-out", () => {
   it("ends the Supabase session and goes to the landing page (plan Q7)", async () => {
     signOutFn.mockClear();
-    await expect(signOut()).rejects.toThrow("REDIRECT /");
+    await expect(signOut()).rejects.toThrow(/^REDIRECT \/$/);
     expect(signOutFn).toHaveBeenCalledOnce();
   });
 });
