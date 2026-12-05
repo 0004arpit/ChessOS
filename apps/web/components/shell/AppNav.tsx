@@ -29,7 +29,7 @@ export function AppNav({ puzzlesCount }: { puzzlesCount?: ReactNode }) {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 data-testid={`nav-${item.id}`}
-                className={`flex items-center gap-1.5 border-b-2 text-label transition-colors duration-(--duration-fast) ${
+                className={`flex items-center gap-1.5 border-b-2 text-label ${
                   active ? "border-accent text-fg" : "border-transparent text-fg-secondary hover:text-fg"
                 }`}
               >

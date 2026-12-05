@@ -62,7 +62,7 @@ export const color = {
 
   // Board squares: desaturated so classification colors and the selection read on top.
   "board-light": "#c8c8c8",
-  "board-dark": "#6b6b6b",
+  "board-dark": "#7a7a7a",
 } as const;
 
 export type ColorToken = keyof typeof color;
@@ -191,4 +191,32 @@ export const contrastPairs: ReadonlyArray<{ fg: ColorToken; bg: ColorToken; min:
   { fg: "border-control", bg: "canvas", min: 3 },
   { fg: "border-control", bg: "surface", min: 3 },
   { fg: "accent", bg: "canvas", min: 3 }, // focus ring
+  { fg: "canvas", bg: "board-light", min: 4.5 }, // board coordinates (BOARD_NOTATION)
+  { fg: "canvas", bg: "board-dark", min: 4.5 },
 ];
+
+/**
+ * Board overlays (square highlights and arrows). The chessboard library takes literal color
+ * strings, so these are the token hues as rgba. Use these, never inline values (DESIGN.md §8).
+ */
+export const boardOverlay = {
+  lastMove: "rgba(82, 168, 255, 0.25)", // accent
+  selected: "rgba(82, 168, 255, 0.45)", // accent
+  engineArrow: "rgba(82, 168, 255, 0.85)", // accent: engine's best move here
+  betterArrow: "rgba(98, 192, 115, 0.85)", // move-best: what should have been played
+  hint: "rgba(98, 192, 115, 0.5)", // move-best
+  hintRing: "inset 0 0 0 3px rgb(98, 192, 115)",
+  wrong: "rgba(255, 97, 102, 0.55)", // move-blunder
+  // Puzzle-explanation rings; the explanation text names each square, so color is not the only cue.
+  ringTarget: "inset 0 0 0 3px rgb(255, 153, 10)", // move-mistake: the piece that is lost
+  ringAttacker: "inset 0 0 0 3px rgb(82, 168, 255)", // accent: the piece that does it
+  ringSaved: "inset 0 0 0 3px rgb(98, 192, 115)", // move-best: the piece that is saved
+} as const;
+
+/** Board coordinates: small mono labels in the canvas ink, readable on both square colors (≥ 4.5:1, tested). */
+export const BOARD_NOTATION = {
+  color: "var(--color-canvas)",
+  fontFamily: "var(--font-mono)",
+  fontSize: "0.6875rem",
+  fontWeight: 500,
+} as const;

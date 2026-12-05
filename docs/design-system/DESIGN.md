@@ -23,7 +23,8 @@ The system follows the restraint of Vercel's Geist design language: monochrome, 
 ## 2. Tokens and how to use them
 
 - **Use semantic utilities only:** `bg-canvas`, `text-fg-secondary`, `border-border`, `text-h2`, `font-mono`, `rounded-control`, `duration-(--duration-base)`.
-- **Never** use raw hex, Tailwind's default palette (`neutral-*`, `sky-*`, …) or arbitrary values like `text-[13px]` in components. Once every page is migrated, M4 removes the default palette from `@theme` (`--color-*: initial;`), so off-system colors fail to compile.
+- **Never** use raw hex or rgba, Tailwind's default palette (`neutral-*`, `sky-*`, …) or arbitrary type, color or spacing values like `text-[13px]` in components. The default palette is removed from `@theme` (`--color-*: initial;`), and `tests/design-tokens.test.ts` scans every `.tsx` in `app/` and `components/` for palette classes and raw colors. The one exception is a layout track template such as `grid-cols-[2.5rem_1fr_1fr]`, which has no token equivalent.
+- **Board overlays** (square highlights, arrows, puzzle-explanation rings) need literal color strings for the chessboard library. They come from `boardOverlay` in `design-tokens.ts`, which holds the token hues as rgba.
 - **To change a token,** edit `design-tokens.ts` and `globals.css` in the same commit. The test enforces this.
 - **Dark only.** There is no light theme.
 

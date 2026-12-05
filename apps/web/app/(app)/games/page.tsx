@@ -65,18 +65,18 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
     <div className="space-y-8">
       <header className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Games</h1>
-          <p className="text-sm text-neutral-400" data-testid="games-stored">
+          <h1 className="text-h1">Games</h1>
+          <p className="text-body-sm text-fg-secondary" data-testid="games-stored">
             {total.toLocaleString("en-US")} of {overview.quota.toLocaleString("en-US")} games stored
           </p>
           <PruneGamesPanel total={total} />
         </div>
         {/* Next steps in the flow (import → analyze → insights → puzzles), not a second nav. */}
-        <p className="flex gap-4 text-sm text-neutral-400">
-          <Link href="/insights" className="text-sky-400 hover:underline" data-testid="insights-link">
+        <p className="flex gap-6 text-label">
+          <Link href="/insights" className="text-fg-secondary hover:text-fg" data-testid="insights-link">
             See your insights →
           </Link>
-          <Link href="/puzzles" className="text-sky-400 hover:underline" data-testid="puzzles-link">
+          <Link href="/puzzles" className="text-fg-secondary hover:text-fg" data-testid="puzzles-link">
             Train puzzles →
           </Link>
         </p>
@@ -87,21 +87,23 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
 
       <section className="space-y-3">
         <FilterBar f={f} />
-        {error && <p className="text-sm text-red-400">Could not load games.</p>}
+        {error && <p className="text-body-sm text-status-danger">Could not load games.</p>}
         {games && games.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-neutral-700 p-8 text-center text-sm text-neutral-400">
+          <p className="max-w-prose text-body text-fg-secondary">
             No games yet. Connect a Chess.com username or upload a PGN above.
           </p>
         ) : (
-          <table className="w-full text-sm" data-testid="games-table">
-            <thead className="text-left text-xs uppercase tracking-wide text-neutral-500">
-              <tr className="border-b border-neutral-800">
-                <th className="py-2 pr-3 font-medium">Date</th>
-                <th className="py-2 pr-3 font-medium">Opponent</th>
-                <th className="py-2 pr-3 font-medium">Result</th>
-                <th className="py-2 pr-3 font-medium">Time</th>
-                <th className="py-2 pr-3 font-medium">Opening</th>
-                <th className="py-2 pr-3 font-medium">Analysis</th>
+          <div className="overflow-hidden rounded-container border border-border">
+          <table className="w-full text-body-sm" data-testid="games-table">
+            <caption className="sr-only">Your games</caption>
+            <thead className="bg-surface text-left text-label text-fg-secondary">
+              <tr>
+                <th scope="col" className="py-2 pr-3 pl-3 font-medium">Date</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Opponent</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Result</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Time</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Opening</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Analysis</th>
               </tr>
             </thead>
             <tbody>
@@ -110,9 +112,9 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
                 const opp = white ? g.black_username : g.white_username;
                 const oppRating = white ? g.black_rating : g.white_rating;
                 return (
-                  <tr key={g.id} className="border-b border-neutral-900 hover:bg-neutral-900/60">
-                    <td className="py-2 pr-3 whitespace-nowrap text-neutral-400">
-                      <Link href={`/games/${g.id}`} className="hover:text-white">
+                  <tr key={g.id} className="border-t border-border hover:bg-surface-hover">
+                    <td className="py-2 pr-3 pl-3 font-mono whitespace-nowrap tabular-nums text-fg-tertiary">
+                      <Link href={`/games/${g.id}`} className="hover:text-fg">
                         {new Date(g.played_at).toISOString().slice(0, 10)}
                       </Link>
                     </td>
@@ -120,19 +122,19 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
                       <Link href={`/games/${g.id}`} className="flex items-center gap-2 hover:underline">
                         <ColorDot color={g.user_color} />
                         <span>{opp ?? "Unknown"}</span>
-                        {oppRating !== null && <span className="text-neutral-500">({oppRating})</span>}
-                        {!g.account_id && <span className="text-xs text-neutral-600">PGN</span>}
+                        {oppRating !== null && <span className="font-mono tabular-nums text-fg-tertiary">{oppRating}</span>}
+                        {!g.account_id && <span className="text-caption text-fg-tertiary">PGN</span>}
                       </Link>
                     </td>
                     <td className="py-2 pr-3">
                       <ResultBadge result={g.result} />
                     </td>
-                    <td className="py-2 pr-3 whitespace-nowrap text-neutral-300">
+                    <td className="py-2 pr-3 whitespace-nowrap text-fg">
                       {g.time_class}
-                      {g.time_control && <span className="text-neutral-500"> · {g.time_control}</span>}
+                      {g.time_control && <span className="text-fg-tertiary"> · {g.time_control}</span>}
                     </td>
-                    <td className="max-w-xs truncate py-2 pr-3 text-neutral-300" title={g.opening ?? undefined}>
-                      {g.eco && <span className="mr-1 font-mono text-xs text-neutral-500">{g.eco}</span>}
+                    <td className="max-w-xs truncate py-2 pr-3 text-fg" title={g.opening ?? undefined}>
+                      {g.eco && <span className="mr-1 font-mono text-caption text-fg-tertiary">{g.eco}</span>}
                       {g.opening ?? "—"}
                     </td>
                     <td className="py-2 pr-3">
@@ -143,6 +145,7 @@ export default async function GamesPage({ searchParams }: { searchParams: Promis
               })}
             </tbody>
           </table>
+          </div>
         )}
         <Pager f={f} pages={pages} />
       </section>
@@ -159,7 +162,7 @@ function hrefWith(f: Filters, patch: Partial<Filters>) {
 }
 
 function FilterBar({ f }: { f: Filters }) {
-  const sel = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm";
+  const sel = "rounded-control border border-border-control bg-surface px-2 py-1.5 text-body-sm";
   return (
     <form method="get" action="/games" className="flex flex-wrap items-center gap-2">
       <input name="q" defaultValue={f.q ?? ""} placeholder="Opponent" className={`${sel} w-44`} />
@@ -187,10 +190,10 @@ function FilterBar({ f }: { f: Filters }) {
         <option value="done">Analyzed</option>
         <option value="pending">Not analyzed</option>
       </select>
-      <button type="submit" className="rounded bg-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-600">
+      <button type="submit" className="rounded-control bg-surface-hover px-3 py-1.5 text-body-sm hover:bg-surface-hover">
         Filter
       </button>
-      <Link href="/games" className="text-sm text-neutral-400 hover:text-white">
+      <Link href="/games" className="text-body-sm text-fg-secondary hover:text-fg">
         Clear
       </Link>
     </form>
@@ -199,15 +202,15 @@ function FilterBar({ f }: { f: Filters }) {
 
 function Pager({ f, pages }: { f: Filters; pages: number }) {
   if (pages <= 1) return null;
-  const link = "rounded border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800";
+  const link = "rounded-control border border-border-strong px-3 py-1 text-body-sm hover:bg-surface-hover";
   return (
-    <nav className="flex items-center justify-end gap-3 text-sm">
+    <nav className="flex items-center justify-end gap-3 text-body-sm">
       {f.page > 1 && (
         <Link className={link} href={hrefWith(f, { page: f.page - 1 })}>
           ← Newer
         </Link>
       )}
-      <span className="text-neutral-400">
+      <span className="text-fg-secondary">
         Page {f.page} of {pages}
       </span>
       {f.page < pages && (

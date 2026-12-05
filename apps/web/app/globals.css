@@ -3,10 +3,11 @@
 /*
  * Chessus Design System tokens: the spec is docs/design-system/DESIGN.md.
  * This block mirrors lib/design-tokens.ts value for value; tests/design-tokens.test.ts fails on
- * drift. Edit both together. (M4 adds `--color-*: initial;` here to remove Tailwind's default
- * palette once every page uses semantic tokens.)
+ * drift. Edit both together. `--color-*: initial` removes Tailwind's default palette, so only
+ * semantic color utilities exist (bg-canvas, text-fg-secondary, …).
  */
 @theme {
+  --color-*: initial;
   --color-canvas: #0a0a0a;
   --color-surface: #111111;
   --color-surface-hover: #1a1a1a;
@@ -33,7 +34,7 @@
   --color-eval-black: #0a0a0a;
   --color-eval-midline: #6e6e6e;
   --color-board-light: #c8c8c8;
-  --color-board-dark: #6b6b6b;
+  --color-board-dark: #7a7a7a;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-display: 3rem;

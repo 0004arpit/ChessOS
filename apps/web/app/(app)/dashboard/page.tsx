@@ -42,132 +42,161 @@ export default async function DashboardPage() {
   const accuracyRows = overviewErr ? null : { white: overview.accuracyWhite, black: overview.accuracyBlack };
 
   return (
-    <div className="mx-auto mt-6 max-w-5xl space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
-          <p className="text-sm text-neutral-500" data-testid="email">
-            {user.email ?? "—"} · <span data-testid="role">{overview.role ?? "—"}</span>
-          </p>
-        </div>
-      </div>
-      {overviewErr && <p className="text-sm text-red-400">Could not load your profile: {overviewErr}</p>}
+    <div className="space-y-12">
+      <header className="space-y-1">
+        <h1 className="text-h1">Dashboard</h1>
+        <p className="text-body-sm text-fg-tertiary" data-testid="email">
+          {user.email ?? "—"} · <span data-testid="role">{overview.role ?? "—"}</span>
+        </p>
+      </header>
+      {overviewErr && <p className="text-body-sm text-status-danger">Could not load your profile: {overviewErr}</p>}
 
-      {/* ---- stat cards ---- */}
-      <section className="grid grid-cols-4 gap-4" data-testid="stat-cards">
-        <Card label="Games stored" testId="stat-games">
-          {games.toLocaleString("en-US")}{" "}
-          <span className="text-base text-neutral-500">
-            / <span data-testid="quota">{quota.toLocaleString("en-US")}</span>
+      {/* KPI row: label above value, separated by hairlines, no boxes (DESIGN.md §6 "Stat"). */}
+      <section className="grid grid-cols-12 divide-x divide-border border-y border-border" aria-label="Summary" data-testid="stat-cards">
+        <Stat label="Games stored" testId="stat-games">
+          {games.toLocaleString("en-US")}
+          <span className="text-h3 text-fg-tertiary">
+            {" / "}
+            <span data-testid="quota">{quota.toLocaleString("en-US")}</span>
           </span>
-        </Card>
-        <Card label="Analyzed games" testId="stat-analyzed">
+        </Stat>
+        <Stat label="Analyzed games" testId="stat-analyzed">
           {analyzed.toLocaleString("en-US")}
-          {games > 0 && <span className="text-base text-neutral-500"> ({Math.round((analyzed / games) * 100)}%)</span>}
-        </Card>
-        <Card label="Accuracy (White / Black)" testId="stat-accuracy">
+          {games > 0 && <span className="text-h3 text-fg-tertiary"> ({Math.round((analyzed / games) * 100)}%)</span>}
+        </Stat>
+        <Stat label="Accuracy, White / Black" testId="stat-accuracy">
           {accuracyRows ? (
             <>
-              {pct(accuracyRows.white)} <span className="text-neutral-500">/</span> {pct(accuracyRows.black)}
+              {pct(accuracyRows.white)} <span className="text-fg-tertiary">/</span> {pct(accuracyRows.black)}
             </>
           ) : (
             "—"
           )}
-        </Card>
-        <div className="flex flex-col justify-between rounded-lg border border-sky-700/50 bg-sky-500/5 p-4">
-          <div>
-            <div className="text-xs text-neutral-400">Puzzles due now</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums" data-testid="stat-due">
-              {due}
-            </div>
-          </div>
-          <Link
-            href="/puzzles"
-            className={`mt-2 rounded px-3 py-1.5 text-center text-sm font-medium ${due > 0 ? "bg-sky-600 hover:bg-sky-500" : "border border-neutral-700 text-neutral-400 hover:bg-neutral-900"}`}
-            data-testid="puzzles-link"
-          >
-            {due > 0 ? "Train now →" : "Puzzles →"}
-          </Link>
-        </div>
+        </Stat>
+        <Stat
+          label="Puzzles due now"
+          testId="stat-due"
+          action={
+            <Link
+              href="/puzzles"
+              className={
+                due > 0
+                  ? "inline-flex h-8 items-center rounded-control bg-fg px-3 text-label text-canvas hover:opacity-90"
+                  : "text-label text-fg-secondary hover:text-fg"
+              }
+              data-testid="puzzles-link"
+            >
+              {due > 0 ? "Train now" : "Open puzzles"}
+            </Link>
+          }
+        >
+          {due}
+        </Stat>
       </section>
 
       {games === 0 ? (
-        <section className="rounded-lg border border-neutral-800 p-6 text-sm" data-testid="dashboard-empty">
-          <p className="text-base font-semibold">Welcome to Chessus.</p>
-          <p className="mt-1 text-neutral-400">
-            Start by importing your Chess.com games or uploading a PGN. Then analyze them to get your accuracy, weaknesses
-            and personal puzzles.
+        <section className="max-w-prose space-y-3" data-testid="dashboard-empty">
+          <h2 className="text-h2">Import your first games</h2>
+          <p className="text-body text-fg-secondary">
+            Import your Chess.com games or upload a PGN, then analyze them to get your accuracy, weaknesses and
+            personal puzzles.
           </p>
-          <Link href="/games" className="mt-3 inline-block rounded bg-sky-600 px-4 py-2 text-sm font-medium hover:bg-sky-500" data-testid="games-link">
-            Import games →
+          <Link
+            href="/games"
+            className="inline-flex h-8 items-center rounded-control bg-fg px-3 text-label text-canvas hover:opacity-90"
+            data-testid="games-link"
+          >
+            Import games
           </Link>
         </section>
       ) : (
-        <div className="grid grid-cols-5 gap-6">
-          {/* ---- weaknesses ---- */}
-          <section className="col-span-2 space-y-3" data-testid="top-weaknesses">
+        <div className="grid grid-cols-12 gap-6">
+          {/* ---- recent games ---- */}
+          <section className="col-span-8 space-y-4" aria-labelledby="recent-title" data-testid="recent-games">
             <div className="flex items-baseline justify-between">
-              <h2 className="text-lg font-semibold">Top weaknesses</h2>
-              <Link href="/insights" className="text-sm text-sky-400 hover:underline" data-testid="insights-link">
-                View all →
+              <h2 id="recent-title" className="text-h2">
+                Recent games
+              </h2>
+              <Link href="/games" className="text-label text-fg-secondary hover:text-fg" data-testid="games-link">
+                All games, import and analyze →
+              </Link>
+            </div>
+            <div className="overflow-hidden rounded-container border border-border">
+              <table className="w-full text-body-sm">
+                <caption className="sr-only">Your five most recent games</caption>
+                <thead className="bg-surface text-label text-fg-secondary">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">Date</th>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">Opponent</th>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">Result</th>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">Opening</th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">Analysis</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(recent ?? []).map((g) => {
+                    const opponent = (g.user_color === "white" ? g.black_username : g.white_username) ?? "Opponent";
+                    return (
+                      <tr key={g.id} className="h-10 border-t border-border hover:bg-surface-hover" data-testid="recent-game">
+                        <td className="px-3 font-mono tabular-nums text-fg-tertiary">{g.played_at.slice(0, 10)}</td>
+                        <td className="max-w-40 truncate px-3">
+                          <Link href={`/games/${g.id}`} className="text-fg hover:underline">
+                            {opponent}
+                          </Link>
+                        </td>
+                        <td className="px-3">
+                          <ResultBadge result={g.result} />
+                        </td>
+                        <td className="max-w-64 truncate px-3 text-fg-secondary">
+                          {g.eco && <span className="mr-1.5 font-mono text-fg-tertiary">{g.eco}</span>}
+                          {g.opening ?? g.time_class}
+                        </td>
+                        <td className="px-3 text-right">
+                          <StatusBadge status={g.analysis_status} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* ---- weaknesses ---- */}
+          <section className="col-span-4 space-y-4" aria-labelledby="weak-title" data-testid="top-weaknesses">
+            <div className="flex items-baseline justify-between">
+              <h2 id="weak-title" className="text-h2">
+                Top weaknesses
+              </h2>
+              <Link href="/insights" className="text-label text-fg-secondary hover:text-fg" data-testid="insights-link">
+                All insights →
               </Link>
             </div>
             {weaknesses && weaknesses.length > 0 ? (
-              <ol className="space-y-2">
-                {weaknesses.map((w, i) => (
-                  <li key={w.motif} className="rounded-lg border border-neutral-800 p-3" data-testid={`dash-weakness-${w.motif}`}>
+              <ol className="border-t border-border">
+                {weaknesses.map((w) => (
+                  <li key={w.motif} className="space-y-1 border-b border-border py-3" data-testid={`dash-weakness-${w.motif}`}>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-neutral-500">{i + 1}.</span>
-                      <span className="font-medium">
+                      <span className="text-body-sm font-medium text-fg">
                         {MOTIF_LABELS[w.motif as TacticMotif] ?? w.motif}
                         <BetaBadge motif={w.motif} />
                       </span>
-                      <Link href={`/puzzles?motif=${w.motif}`} className="ml-auto text-xs text-sky-400 hover:underline">
+                      <Link href={`/puzzles?motif=${w.motif}`} className="ml-auto text-label text-fg-secondary hover:text-fg">
                         Practice →
                       </Link>
                     </div>
-                    <p className="text-xs text-neutral-500">
-                      in {w.misses} of {w.opportunities} games · {w.confidence} confidence
+                    <p className="text-caption text-fg-tertiary">
+                      Missed in <span className="font-mono tabular-nums">{w.misses}</span> of{" "}
+                      <span className="font-mono tabular-nums">{w.opportunities}</span> games · {w.confidence} confidence
                     </p>
                   </li>
                 ))}
               </ol>
             ) : (
-              <p className="rounded-lg border border-neutral-800 p-4 text-sm text-neutral-500">
+              <p className="text-body-sm text-fg-tertiary">
                 {analyzed === 0 ? "Analyze a few games to see your weaknesses." : "No recurring weaknesses yet."}
               </p>
             )}
-          </section>
-
-          {/* ---- recent games ---- */}
-          <section className="col-span-3 space-y-3" data-testid="recent-games">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-lg font-semibold">Recent games</h2>
-              <div className="flex gap-4 text-sm">
-                <Link href="/games" className="text-sky-400 hover:underline" data-testid="games-link">
-                  Import / Batch analyze →
-                </Link>
-              </div>
-            </div>
-            <ul className="divide-y divide-neutral-800 rounded-lg border border-neutral-800">
-              {(recent ?? []).map((g) => {
-                const opponent = (g.user_color === "white" ? g.black_username : g.white_username) ?? "Opponent";
-                return (
-                  <li key={g.id}>
-                    <Link href={`/games/${g.id}`} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-neutral-900" data-testid="recent-game">
-                      <span className="w-20 shrink-0 text-xs text-neutral-500">{g.played_at.slice(0, 10)}</span>
-                      <span className="w-32 shrink-0 truncate font-medium">vs {opponent}</span>
-                      <ResultBadge result={g.result} />
-                      <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">
-                        {g.eco && <span className="mr-1 font-mono text-neutral-500">{g.eco}</span>}
-                        {g.opening ?? g.time_class}
-                      </span>
-                      <StatusBadge status={g.analysis_status} />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
           </section>
         </div>
       )}
@@ -175,13 +204,24 @@ export default async function DashboardPage() {
   );
 }
 
-function Card({ label, testId, children }: { label: string; testId: string; children: React.ReactNode }) {
+function Stat({
+  label,
+  testId,
+  action,
+  children,
+}: {
+  label: string;
+  testId: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="rounded-lg border border-neutral-800 p-4">
-      <div className="text-xs text-neutral-400">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums" data-testid={testId}>
+    <div className="col-span-3 flex flex-col gap-1 px-6 py-5 first:pl-0">
+      <div className="text-label text-fg-secondary">{label}</div>
+      <div className="text-kpi tabular-nums" data-testid={testId}>
         {children}
       </div>
+      {action && <div className="pt-2">{action}</div>}
     </div>
   );
 }

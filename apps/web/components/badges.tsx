@@ -2,21 +2,22 @@ import type { Database } from "@/lib/supabase/database.types";
 
 type Enums = Database["public"]["Enums"];
 
+// DESIGN.md §3.2 and §6 "Badge": colored text plus the word itself. No filled pills.
 const RESULT_STYLE: Record<Enums["game_result"], string> = {
-  win: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
-  loss: "bg-red-500/15 text-red-300 ring-red-500/30",
-  draw: "bg-neutral-500/15 text-neutral-300 ring-neutral-500/30",
+  win: "text-result-win",
+  loss: "text-result-loss",
+  draw: "text-result-draw",
 };
 
 const STATUS_STYLE: Record<Enums["analysis_status"], string> = {
-  pending: "text-neutral-400 ring-neutral-600",
-  queued: "text-sky-300 ring-sky-600/50",
-  running: "text-amber-300 ring-amber-500/50",
-  done: "text-emerald-300 ring-emerald-500/50",
-  failed: "text-red-300 ring-red-500/50",
+  pending: "text-fg-tertiary",
+  queued: "text-fg-secondary",
+  running: "text-status-warning",
+  done: "text-fg-secondary",
+  failed: "text-status-danger",
 };
 
-const base = "inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ring-1 ring-inset";
+const base = "inline-flex items-center text-label";
 
 export function ResultBadge({ result }: { result: Enums["game_result"] }) {
   return <span className={`${base} ${RESULT_STYLE[result]}`}>{result}</span>;
@@ -30,7 +31,8 @@ export function ColorDot({ color }: { color: Enums["piece_color"] }) {
   return (
     <span
       title={color}
-      className={`inline-block h-3 w-3 rounded-full ring-1 ring-neutral-500 ${color === "white" ? "bg-neutral-100" : "bg-neutral-900"}`}
+      aria-label={color}
+      className={`inline-block size-2.5 rounded-full ring-1 ring-border-control ${color === "white" ? "bg-eval-white" : "bg-eval-black"}`}
     />
   );
 }

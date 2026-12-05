@@ -1,5 +1,8 @@
 "use client";
 
+import { IconExternal, IconFirst, IconFlip, IconLast, IconNext, IconPrev } from "@/components/ui/icons";
+
+import { BOARD_NOTATION, boardOverlay } from "@/lib/design-tokens";
 import { Chess } from "chess.js";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -104,7 +107,7 @@ export function GameViewer({
   }, [analysis, positions]);
 
   if (!parsed || positions.length === 0) {
-    return <p className="text-red-400">This game&apos;s PGN could not be read.</p>;
+    return <p className="text-status-danger">This game&apos;s PGN could not be read.</p>;
   }
 
   const pos = positions[ply]!;
@@ -115,23 +118,23 @@ export function GameViewer({
   const engineBest = analysis ? analysis.bestMoves[ply] ?? null : null;
 
   const arrows: { startSquare: string; endSquare: string; color: string }[] = [];
-  if (bad && prevBest) arrows.push({ startSquare: prevBest.slice(0, 2), endSquare: prevBest.slice(2, 4), color: "rgba(34,197,94,0.85)" });
+  if (bad && prevBest) arrows.push({ startSquare: prevBest.slice(0, 2), endSquare: prevBest.slice(2, 4), color: boardOverlay.betterArrow });
   if (showEngine && engineBest) {
-    arrows.push({ startSquare: engineBest.slice(0, 2), endSquare: engineBest.slice(2, 4), color: "rgba(56,189,248,0.8)" });
+    arrows.push({ startSquare: engineBest.slice(0, 2), endSquare: engineBest.slice(2, 4), color: boardOverlay.engineArrow });
   }
 
   const squareStyles: Record<string, React.CSSProperties> = {};
   if (pos.uci) {
-    for (const sq of [pos.uci.slice(0, 2), pos.uci.slice(2, 4)]) squareStyles[sq] = { background: "rgba(250,204,21,0.35)" };
+    for (const sq of [pos.uci.slice(0, 2), pos.uci.slice(2, 4)]) squareStyles[sq] = { background: boardOverlay.lastMove };
   }
 
-  const btn = "rounded border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-40";
+  const btn = "inline-flex h-8 min-w-8 items-center justify-center rounded-control border border-border-control text-label text-fg hover:bg-surface-hover disabled:text-fg-disabled disabled:hover:bg-transparent";
   const topName = orientation === "white" ? "black" : "white";
   const nameRow = (side: "white" | "black") => (
-    <div className="flex items-center gap-2 text-sm">
-      <span className={`inline-block h-3 w-3 rounded-sm ${side === "white" ? "bg-neutral-100" : "bg-neutral-900 ring-1 ring-neutral-500"}`} />
+    <div className="flex items-center gap-2 text-body-sm">
+      <span className={`inline-block h-3 w-3 rounded-sm ${side === "white" ? "bg-fg" : "bg-surface ring-1 ring-border-control"}`} />
       <span className="font-medium">{side === "white" ? game.white : game.black}</span>
-      <span className="text-neutral-500">
+      <span className="text-fg-tertiary">
         {(side === "white" ? game.whiteRating : game.blackRating) ?? ""}
       </span>
     </div>
@@ -140,19 +143,20 @@ export function GameViewer({
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center gap-3" data-testid="game-header">
-        <h1 className="text-xl font-bold">
-          {game.white} <span className="text-neutral-500">vs</span> {game.black}
+        <h1 className="text-h1">
+          {game.white} <span className="text-fg-tertiary">vs</span> {game.black}
         </h1>
         <ResultBadge result={game.result} />
-        <span className="text-sm text-neutral-400">
+        <span className="text-body-sm text-fg-secondary">
           {new Date(game.playedAt).toISOString().slice(0, 10)} · {game.timeClass}
           {game.timeControl && ` (${game.timeControl})`}
           {game.eco && ` · ${game.eco}`}
           {game.opening && ` ${game.opening}`}
         </span>
         {game.link && (
-          <a href={game.link} target="_blank" rel="noopener noreferrer" className="text-sm text-sky-400 hover:underline">
-            View on Chess.com ↗
+          <a href={game.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-label text-fg-secondary hover:text-fg">
+            View on Chess.com
+            <IconExternal size={14} />
           </a>
         )}
       </header>
@@ -173,35 +177,38 @@ export function GameViewer({
                   arrows,
                   squareStyles,
                   animationDurationInMs: 150,
-                  darkSquareStyle: { backgroundColor: "#6b8e4e" },
-                  lightSquareStyle: { backgroundColor: "#eeeed2" },
+                  darkSquareStyle: { backgroundColor: "var(--color-board-dark)" },
+                  lightSquareStyle: { backgroundColor: "var(--color-board-light)" },
+                  alphaNotationStyle: BOARD_NOTATION,
+                  numericNotationStyle: BOARD_NOTATION,
                 }}
               />
             </div>
           </div>
           {nameRow(topName === "white" ? "black" : "white")}
           <div className="flex items-center gap-2">
-            <button type="button" className={btn} onClick={() => go(0)} disabled={ply === 0} aria-label="First move">
-              ⏮
+            <button type="button" className={btn} onClick={() => go(0)} disabled={ply === 0} aria-label="First move" title="First move">
+              <IconFirst />
             </button>
-            <button type="button" className={btn} onClick={() => go(ply - 1)} disabled={ply === 0} aria-label="Previous move">
-              ◀
+            <button type="button" className={btn} onClick={() => go(ply - 1)} disabled={ply === 0} aria-label="Previous move" title="Previous move (←)">
+              <IconPrev />
             </button>
-            <button type="button" className={btn} onClick={() => go(ply + 1)} disabled={ply === last} aria-label="Next move">
-              ▶
+            <button type="button" className={btn} onClick={() => go(ply + 1)} disabled={ply === last} aria-label="Next move" title="Next move (→)">
+              <IconNext />
             </button>
-            <button type="button" className={btn} onClick={() => go(last)} disabled={ply === last} aria-label="Last move">
-              ⏭
+            <button type="button" className={btn} onClick={() => go(last)} disabled={ply === last} aria-label="Last move" title="Last move">
+              <IconLast />
             </button>
             <button
               type="button"
-              className={btn}
+              className={`${btn} gap-1.5 px-3`}
               onClick={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
               aria-label="Flip board"
             >
-              ⇅ Flip
+              <IconFlip size={14} />
+              Flip
             </button>
-            <span className="ml-auto text-xs text-neutral-500" data-testid="ply-indicator">
+            <span className="ml-auto font-mono text-caption tabular-nums text-fg-tertiary" data-testid="ply-indicator">
               Ply {ply} / {last}
             </span>
           </div>
@@ -218,22 +225,22 @@ export function GameViewer({
             }}
           />
           {analysis && (
-            <div className="space-y-1 text-sm" data-testid="position-info">
+            <div className="space-y-1 text-body-sm" data-testid="position-info">
               <div className="flex items-center gap-3">
-                <span className="font-mono text-lg">{formatEval(analysis.evals[ply]!)}</span>
+                <span className="font-mono text-h3">{formatEval(analysis.evals[ply]!)}</span>
                 {cls && CLASS_MARK[cls] && (
                   <span className={CLASS_MARK[cls]!.className} data-testid="move-class">
                     {pos.san} is {cls === "inaccuracy" ? "an" : "a"} {cls}
                   </span>
                 )}
-                {cls && !CLASS_MARK[cls] && <span className="text-neutral-400">{pos.san}: {cls}</span>}
+                {cls && !CLASS_MARK[cls] && <span className="text-fg-secondary">{pos.san}: {cls}</span>}
               </div>
               {prevBestSan && (
-                <p className="text-emerald-400" data-testid="best-move-hint">
+                <p className="text-status-success" data-testid="best-move-hint">
                   Best was {prevBestSan}
                 </p>
               )}
-              <label className="flex items-center gap-2 text-xs text-neutral-400">
+              <label className="flex items-center gap-2 text-caption text-fg-secondary">
                 <input type="checkbox" checked={showEngine} onChange={(e) => setShowEngine(e.target.checked)} />
                 Show engine move for this position
               </label>
@@ -251,7 +258,7 @@ export function GameViewer({
         </div>
       </div>
 
-      {analysis && <EvalGraph evals={analysis.evals} classes={analysis.classes} ply={ply} onSelect={go} />}
+      {analysis && <EvalGraph evals={analysis.evals} classes={analysis.classes} sans={positions.map((p) => p.san)} ply={ply} onSelect={go} />}
     </div>
   );
 }

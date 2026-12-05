@@ -29,14 +29,14 @@ export default async function LoginPage({
   return (
     <div className="mx-auto mt-16 max-w-sm space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold">Sign in to Chessus</h1>
-        <p className="text-sm text-neutral-400">Works with Chess.com games. Free, no ads.</p>
+        <h1 className="text-h1">Sign in to Chessus</h1>
+        <p className="text-body-sm text-fg-secondary">Works with Chess.com games. Free, no ads.</p>
       </div>
-      {error && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{error}</p>}
+      {error && <p className="rounded-control border border-border p-3 text-body-sm text-status-danger">{error}</p>}
       {configured ? (
         <LoginForm next={next} />
       ) : (
-        <p className="text-sm text-amber-400">
+        <p className="text-body-sm text-status-warning">
           Supabase isn&apos;t configured. Copy <code>.env.example</code> to <code>apps/web/.env.local</code>.
         </p>
       )}

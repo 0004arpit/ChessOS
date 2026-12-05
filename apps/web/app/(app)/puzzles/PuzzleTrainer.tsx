@@ -1,5 +1,6 @@
 "use client";
 
+import { BOARD_NOTATION, boardOverlay } from "@/lib/design-tokens";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chessboard } from "@/components/game/LazyChessboard";
@@ -27,23 +28,23 @@ interface ReviewResult {
 }
 
 const HIGHLIGHT: Record<HighlightSquare["role"], string> = {
-  target: "inset 0 0 0 3px rgb(245,158,11)",
-  attacker: "inset 0 0 0 3px rgb(14,165,233)",
-  saved: "inset 0 0 0 3px rgb(34,197,94)",
+  target: boardOverlay.ringTarget,
+  attacker: boardOverlay.ringAttacker,
+  saved: boardOverlay.ringSaved,
 };
 
 const OUTCOME_LABEL: Record<ReviewOutcome, string> = { solved: "Solved", hint: "Solved with help", failed: "Failed" };
 
 function badgeOf(p: TrainerPuzzle, mode: PuzzleTab): { text: string; cls: string } {
-  if (p.isNew) return { text: "New", cls: "bg-sky-500/20 text-sky-300" };
-  if (p.lastOutcome === "failed") return { text: "Failed", cls: "bg-red-500/20 text-red-300" };
+  if (p.isNew) return { text: "New", cls: "text-fg" };
+  if (p.lastOutcome === "failed") return { text: "Failed", cls: "text-status-danger" };
   // On "All", a due puzzle must read as due (it will be recorded), even if it was last solved with a hint.
   if (mode === "all" && p.isDue) {
-    return { text: p.lastOutcome === "hint" ? "Due · Hint" : "Due", cls: "bg-sky-500/20 text-sky-300" };
+    return { text: p.lastOutcome === "hint" ? "Due · Hint" : "Due", cls: "text-fg" };
   }
-  if (p.lastOutcome === "hint") return { text: "Hint", cls: "bg-amber-500/20 text-amber-300" };
-  if (p.isDue) return { text: "Due", cls: "bg-sky-500/20 text-sky-300" };
-  return { text: "Solved", cls: "bg-emerald-500/20 text-emerald-300" };
+  if (p.lastOutcome === "hint") return { text: "Hint", cls: "text-status-warning" };
+  if (p.isDue) return { text: "Due", cls: "text-fg" };
+  return { text: "Solved", cls: "text-fg-secondary" };
 }
 
 export function PuzzleTrainer({
@@ -67,19 +68,19 @@ export function PuzzleTrainer({
   return (
     <div className="space-y-6">
       {!puzzle ? (
-        <div className="rounded-lg border border-neutral-800 p-6 text-sm" data-testid="trainer-done">
+        <div className="max-w-prose space-y-2 text-body" data-testid="trainer-done">
           {browsing ? (
             <>
-              <p className="text-base font-semibold">End of the list.</p>
-              <p className="mt-1 text-neutral-400">
+              <p className="text-h3">End of the list.</p>
+              <p className="mt-1 text-fg-secondary">
                 You&apos;ve gone through all {puzzles.length} puzzle{puzzles.length === 1 ? "" : "s"} here. Pick any one
                 below to replay it. Replaying a puzzle that isn&apos;t due never changes your review schedule.
               </p>
             </>
           ) : (
             <>
-              <p className="text-base font-semibold">Session complete.</p>
-              <p className="mt-1 text-neutral-400">
+              <p className="text-h3">Session complete.</p>
+              <p className="mt-1 text-fg-secondary">
                 {stats.solved} solved · {stats.failed} failed. Reload to see what is due next.
               </p>
             </>
@@ -100,7 +101,7 @@ export function PuzzleTrainer({
       />
       )}
       {browsing && (
-        <ol className="max-h-80 divide-y divide-neutral-800 overflow-y-auto rounded-lg border border-neutral-800 text-sm" data-testid="puzzle-picker">
+        <ol className="max-h-80 divide-y divide-border overflow-y-auto rounded-container border border-border text-body-sm" data-testid="puzzle-picker">
           {puzzles.map((p, i) => {
             const b = badgeOf(p, mode);
             const label = p.motif ? (motifLabels[p.motif] ?? p.motif) : "Mistake";
@@ -113,18 +114,18 @@ export function PuzzleTrainer({
                     setIndex(i);
                     setReplayKey(0);
                   }}
-                  className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-neutral-900 ${i === index ? "bg-sky-500/10" : ""}`}
+                  className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-surface-hover ${i === index ? "bg-accent-subtle" : ""}`}
                   aria-current={i === index ? "true" : undefined}
                   data-testid="picker-item"
                 >
-                  <span className="w-8 text-xs text-neutral-500">{i + 1}.</span>
+                  <span className="w-8 text-caption text-fg-tertiary">{i + 1}.</span>
                   <span className="w-36 truncate">vs {p.opponent ?? "Game"}</span>
-                  <span className="min-w-0 flex-1 truncate text-neutral-400">{label}</span>
-                  <span className={`rounded px-1.5 text-xs ${b.cls}`}>{b.text}</span>
-                  <span className="w-12 text-right text-xs tabular-nums text-neutral-500">
+                  <span className="min-w-0 flex-1 truncate text-fg-secondary">{label}</span>
+                  <span className={`text-label ${b.cls}`}>{b.text}</span>
+                  <span className="w-12 text-right text-caption tabular-nums text-fg-tertiary">
                     {p.winSwing !== null ? `−${p.winSwing.toFixed(0)}%` : ""}
                   </span>
-                  <span className="w-20 text-right text-xs text-neutral-500">{date ?? ""}</span>
+                  <span className="w-20 text-right text-caption text-fg-tertiary">{date ?? ""}</span>
                 </button>
               </li>
             );
@@ -364,18 +365,18 @@ function PuzzleBoard({
 
   const squareStyles: Record<string, React.CSSProperties> = {};
   if (lastMove) {
-    for (const s of [lastMove.slice(0, 2), lastMove.slice(2, 4)]) squareStyles[s] = { background: "rgba(250,204,21,0.35)" };
+    for (const s of [lastMove.slice(0, 2), lastMove.slice(2, 4)]) squareStyles[s] = { background: boardOverlay.lastMove };
   }
   if (explanationVisible && !wrong && exp) {
     for (const h of exp.highlightSquares) squareStyles[h.square] = { ...squareStyles[h.square], boxShadow: HIGHLIGHT[h.role] };
   }
-  if (selected) squareStyles[selected] = { ...squareStyles[selected], background: "rgba(56,189,248,0.45)" };
-  if (hintSquare) squareStyles[hintSquare] = { background: "rgba(34,197,94,0.55)", boxShadow: "inset 0 0 0 3px rgb(34,197,94)" };
-  if (wrong) squareStyles[wrong] = { background: "rgba(239,68,68,0.6)" };
+  if (selected) squareStyles[selected] = { ...squareStyles[selected], background: boardOverlay.selected };
+  if (hintSquare) squareStyles[hintSquare] = { background: boardOverlay.hint, boxShadow: boardOverlay.hintRing };
+  if (wrong) squareStyles[wrong] = { background: boardOverlay.wrong };
 
   const motifLabel = puzzle.motif ? (motifLabels[puzzle.motif] ?? null) : null;
   const playedSan = puzzle.playedMove ? sanOf(userStart, puzzle.playedMove) : null;
-  const btn = "rounded border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-40";
+  const btn = "rounded-control border border-border-strong px-3 py-1.5 text-body-sm hover:bg-surface-hover disabled:opacity-40";
 
   return (
     <div className="flex gap-6" data-testid="trainer">
@@ -392,14 +393,16 @@ function PuzzleBoard({
             onSquareClick,
             squareStyles,
             animationDurationInMs: 200,
-            darkSquareStyle: { backgroundColor: "#6b8e4e" },
-            lightSquareStyle: { backgroundColor: "#eeeed2" },
+            darkSquareStyle: { backgroundColor: "var(--color-board-dark)" },
+            lightSquareStyle: { backgroundColor: "var(--color-board-light)" },
+                  alphaNotationStyle: BOARD_NOTATION,
+                  numericNotationStyle: BOARD_NOTATION,
           }}
         />
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex items-center justify-between text-sm text-neutral-400">
+        <div className="flex items-center justify-between text-body-sm text-fg-secondary">
           <span data-testid="puzzle-progress">
             Puzzle {position} of {total}
           </span>
@@ -407,12 +410,12 @@ function PuzzleBoard({
         </div>
 
         {practiceMode && (
-          <div className="space-y-1 rounded-lg border border-emerald-700/40 bg-emerald-500/5 px-3 py-2 text-xs">
-            <span className="font-medium text-emerald-300" data-testid="practice-badge">
+          <div className="space-y-1 rounded-container border border-border bg-surface px-3 py-2 text-caption">
+            <span className="font-medium text-status-success" data-testid="practice-badge">
               Practice mode · schedule unchanged
             </span>
             {(puzzle.lastOutcome || puzzle.reps > 0 || puzzle.nextDueAt) && (
-              <p className="text-neutral-400" data-testid="review-history">
+              <p className="text-fg-secondary" data-testid="review-history">
                 {puzzle.lastOutcome && `Last: ${OUTCOME_LABEL[puzzle.lastOutcome]}`}
                 {` · Streak: ${puzzle.reps}`}
                 {puzzle.nextDueAt && ` · Next due: ${puzzle.nextDueAt.slice(0, 10)}`}
@@ -421,86 +424,86 @@ function PuzzleBoard({
           </div>
         )}
 
-        <div className="space-y-1 rounded-lg border border-neutral-800 p-4">
-          <p className="text-lg font-semibold" data-testid="puzzle-prompt">
+        <div className="space-y-1 rounded-container border border-border p-4">
+          <p className="text-h2" data-testid="puzzle-prompt">
             {phase === "intro"
               ? "Watch the opponent's move…"
               : `Find the best move for ${color === "white" ? "White" : "Black"}`}
           </p>
-          <p className="text-sm text-neutral-400">
+          <p className="text-body-sm text-fg-secondary">
             {motifLabel ? `Theme: ${motifLabel}` : "From one of your mistakes"}
-            {puzzle.isNew && <span className="ml-2 rounded bg-sky-500/20 px-1.5 text-xs text-sky-300">new</span>}
+            {puzzle.isNew && <span className="ml-2 rounded-control bg-accent-subtle px-1.5 text-caption text-fg">new</span>}
           </p>
           {playedSan && (
-            <p className="text-sm text-neutral-500">
-              In the game you played <span className="font-mono text-neutral-300">{playedSan}</span>
+            <p className="text-body-sm text-fg-tertiary">
+              In the game you played <span className="font-mono text-fg">{playedSan}</span>
               {puzzle.winSwing !== null && ` (−${puzzle.winSwing.toFixed(0)}% win chance)`}.
             </p>
           )}
         </div>
 
-        <div className="min-h-6 text-sm" data-testid="puzzle-feedback" aria-live="polite">
-          {wrong && <span className="text-red-400">✗ Not the best move. Try again, or ask for a hint.</span>}
-          {!wrong && phase === "opponent" && <span className="text-neutral-400">…</span>}
-          {!wrong && phase === "solve" && step > 0 && <span className="text-emerald-400">✓ Correct, keep going.</span>}
+        <div className="min-h-6 text-body-sm" data-testid="puzzle-feedback" aria-live="polite">
+          {wrong && <span className="text-status-danger">Not the best move. Try again, or ask for a hint.</span>}
+          {!wrong && phase === "opponent" && <span className="text-fg-secondary">…</span>}
+          {!wrong && phase === "solve" && step > 0 && <span className="text-status-success">Correct. Keep going.</span>}
           {phase === "solved" && (
-            <span className="text-emerald-400" data-testid="puzzle-solved">
-              ✓ Solved{mistakes > 0 || hinted ? " (with help)" : ""}!
+            <span className="text-status-success" data-testid="puzzle-solved">
+              Solved{mistakes > 0 || hinted ? " (with help)" : ""}
             </span>
           )}
           {phase === "failed" && (
-            <span className="text-orange-400">
+            <span className="text-status-warning">
               {practiceMode ? "Solution shown." : "Solution shown. This puzzle comes back tomorrow."}
             </span>
           )}
         </div>
 
         {explanationVisible && (
-          <div className="space-y-2 rounded-lg border border-sky-800/50 bg-sky-500/5 p-4 text-sm" data-testid="puzzle-explanation">
-            <p className="text-xs uppercase tracking-wide text-sky-300">Why this move?</p>
+          <div className="max-w-prose space-y-2 border-l-2 border-border-strong pl-4 text-body-sm" data-testid="puzzle-explanation">
+            <p className="text-label text-fg">Why this move?</p>
             {exp ? (
               <>
                 <p className="font-semibold" data-testid="explanation-headline">
                   {exp.headline}
                 </p>
-                <p className="text-neutral-300">{exp.whyBest}</p>
+                <p className="text-fg">{exp.whyBest}</p>
                 {exp.whyPlayedWasBad && (
-                  <p className="text-neutral-400" data-testid="explanation-played">
+                  <p className="text-fg-secondary" data-testid="explanation-played">
                     Why {playedSan ?? "your move"} missed: {exp.whyPlayedWasBad}
                   </p>
                 )}
                 {exp.lineSan.length > 0 && (
-                  <p className="font-mono text-xs text-neutral-300" data-testid="explanation-line">
+                  <p className="font-mono text-caption text-fg" data-testid="explanation-line">
                     {formatLineSan(userStart, exp.lineSan)}
                   </p>
                 )}
               </>
             ) : explanation.status === "error" ? (
-              <p className="text-neutral-400" data-testid="explanation-error">
+              <p className="text-fg-secondary" data-testid="explanation-error">
                 Couldn&apos;t load the explanation. The solution line is on the board.
               </p>
             ) : (
               <div className="space-y-2" aria-busy="true" data-testid="explanation-loading">
-                <div className="h-4 w-2/3 animate-pulse rounded bg-neutral-800" />
-                <div className="h-4 w-full animate-pulse rounded bg-neutral-800" />
+                <div className="h-4 w-2/3 animate-pulse rounded-control bg-surface-hover" />
+                <div className="h-4 w-full animate-pulse rounded-control bg-surface-hover" />
               </div>
             )}
           </div>
         )}
 
         {!practiceMode && finished && review && (
-          <p className="text-xs text-neutral-500" data-testid="puzzle-review">
+          <p className="text-caption text-fg-tertiary" data-testid="puzzle-review">
             {`Next review in ${review.intervalDays} day${review.intervalDays === 1 ? "" : "s"} (${review.nextDueAt.slice(0, 10)}).`}
           </p>
         )}
         {!practiceMode && reviewError && !review && (
-          <div className="flex items-center gap-3 text-xs" data-testid="puzzle-review-error">
-            <span className="text-red-400">{reviewError}</span>
+          <div className="flex items-center gap-3 text-caption" data-testid="puzzle-review-error">
+            <span className="text-status-danger">{reviewError}</span>
             <button
               type="button"
               onClick={retrySave}
               disabled={saving}
-              className="rounded border border-neutral-600 px-2 py-0.5 hover:bg-neutral-800 disabled:opacity-50"
+              className="rounded-control border border-border-control px-2 py-0.5 hover:bg-surface-hover disabled:opacity-50"
               data-testid="retry-save"
             >
               {saving ? "Saving…" : "Retry save"}
@@ -533,7 +536,7 @@ function PuzzleBoard({
               <button
                 type="button"
                 onClick={onNext}
-                className="rounded bg-sky-600 px-4 py-1.5 text-sm font-medium hover:bg-sky-500"
+                className="rounded-control bg-fg text-canvas px-4 py-1.5 text-body-sm font-medium hover:opacity-90"
                 data-testid="next-puzzle"
               >
                 Next puzzle →
@@ -542,7 +545,7 @@ function PuzzleBoard({
           )}
           <Link
             href={`/games/${puzzle.gameId}?ply=${puzzle.ply - 1}`}
-            className="ml-auto text-sm text-sky-400 hover:underline"
+            className="ml-auto text-body-sm text-fg underline decoration-border-control underline-offset-4 hover:decoration-fg"
             data-testid="view-in-game"
           >
             View in game

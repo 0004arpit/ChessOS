@@ -10,8 +10,8 @@ export function DesktopOnly({ children }: { children: ReactNode }) {
       <div className="hidden min-h-screen desktop:block">{children}</div>
       <div className="flex min-h-screen items-center justify-center p-8 text-center desktop:hidden">
         <div className="max-w-sm space-y-2">
-          <p className="text-lg font-semibold">Please use a desktop</p>
-          <p className="text-sm text-neutral-400">
+          <p className="text-h2">Please use a desktop</p>
+          <p className="text-body-sm text-fg-secondary">
             Chessus is built for screens at least 1024px wide. Open it on a laptop or desktop
             browser, or widen this window.
           </p>

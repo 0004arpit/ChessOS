@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { color, contrastPairs, cssVariables, measure, typeScale } from "@/lib/design-tokens";
@@ -40,6 +41,10 @@ describe("design tokens ↔ globals.css @theme", () => {
     expect(drift).toEqual([]);
   });
 
+  test("the default Tailwind palette is removed", () => {
+    expect(css).toMatch(/@theme\s*\{\s*--color-\*:\s*initial;/);
+  });
+
   test("@theme declares nothing that is not a token", () => {
     const extra = [...theme.keys()].filter((k) => !(k in cssVariables));
     expect(extra).toEqual([]);
@@ -70,5 +75,27 @@ describe("design token rules", () => {
   test("prose measure stays within 60–68ch", () => {
     expect(measure.prose).toBeGreaterThanOrEqual(measure.min);
     expect(measure.prose).toBeLessThanOrEqual(measure.max);
+  });
+});
+
+describe("UI source uses semantic tokens only (DESIGN.md §2)", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const p = join(dir, name);
+      return statSync(p).isDirectory() ? walk(p) : p.endsWith(".tsx") ? [p] : [];
+    });
+  const files = [...walk(join(root, "app")), ...walk(join(root, "components"))];
+  const PALETTE =
+    /\b(?:text|bg|border|ring|divide|fill|stroke|decoration|outline|from|via|to|shadow|accent|caret|placeholder)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)\b/;
+  const RAW_COLOR = /#[0-9a-fA-F]{3,8}\b|rgba?\(/;
+
+  test.each(files.map((f) => [f.slice(root.length)]))("%s", (rel) => {
+    const lines = readFileSync(join(root, rel), "utf8").split("\n");
+    const bad = lines
+      .map((l, i) => ({ l, n: i + 1 }))
+      .filter(({ l }) => !/^\s*(\/\/|\*|\{\/\*)/.test(l) && (PALETTE.test(l) || RAW_COLOR.test(l)))
+      .map(({ l, n }) => `${n}: ${l.trim()}`);
+    expect(bad).toEqual([]);
   });
 });

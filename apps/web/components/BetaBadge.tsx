@@ -11,7 +11,7 @@ export function BetaBadge({ motif }: { motif: string }) {
     <span
       title={BETA_NOTE}
       aria-label={`beta: ${BETA_NOTE}`}
-      className="ml-1.5 cursor-help rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-px align-middle text-[10px] font-medium uppercase tracking-wide text-amber-300"
+      className="ml-1.5 cursor-help rounded-control border border-border px-1.5 align-middle text-caption text-fg-secondary"
       data-testid="beta-badge"
     >
       beta
