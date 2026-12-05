@@ -89,14 +89,14 @@ export function AnalyzePanel({
   const plies = Math.max(0, positions.length - 1);
 
   return (
-    <div className="space-y-3 rounded-lg border border-neutral-800 p-4" data-testid="analyze-panel">
+    <div className="space-y-3 rounded-container border border-border p-4" data-testid="analyze-panel">
       <div className="flex items-center gap-2">
         <select
           value={depth}
           onChange={(e) => setDepth(Number(e.target.value) as AnalysisDepth)}
           disabled={running}
           aria-label="Engine depth"
-          className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm"
+          className="rounded-control border border-border-control bg-surface px-2 py-1.5 text-body-sm"
         >
           {DEPTH_PRESETS.map((p) => (
             <option key={p.depth} value={p.depth}>
@@ -109,7 +109,7 @@ export function AnalyzePanel({
             type="button"
             onClick={cancel}
             disabled={phase === "saving"}
-            className="rounded border border-neutral-600 px-4 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50"
+            className="rounded-control border border-border-control px-4 py-1.5 text-body-sm hover:bg-surface-hover disabled:opacity-50"
           >
             Cancel
           </button>
@@ -118,20 +118,20 @@ export function AnalyzePanel({
             type="button"
             onClick={analyze}
             disabled={plies === 0}
-            className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-medium hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex h-8 items-center rounded-control bg-fg px-3 text-label text-canvas hover:opacity-90 disabled:bg-surface-hover disabled:text-fg-disabled"
           >
             {analyzedDepth ? "Re-analyze" : "Analyze game"}
           </button>
         )}
-        {analyzedDepth && !running && <span className="text-xs text-neutral-500">Analyzed at depth {analyzedDepth}</span>}
+        {analyzedDepth && !running && <span className="text-caption text-fg-tertiary">Analyzed at depth {analyzedDepth}</span>}
       </div>
 
       {running && progress && (
         <div className="space-y-1">
-          <div className="h-2 overflow-hidden rounded bg-neutral-800">
-            <div className="h-full bg-emerald-500 transition-[width]" style={{ width: `${pct}%` }} />
+          <div className="h-2 overflow-hidden rounded-control bg-surface-hover">
+            <div className="h-full bg-fg-secondary" style={{ width: `${pct}%` }} />
           </div>
-          <p className="text-xs text-neutral-400" data-testid="analysis-progress">
+          <p className="text-caption text-fg-secondary" data-testid="analysis-progress">
             {phase === "loading"
               ? "Loading Stockfish…"
               : phase === "saving"
@@ -142,7 +142,7 @@ export function AnalyzePanel({
         </div>
       )}
       {message && (
-        <p className={`text-xs ${phase === "error" ? "text-red-400" : "text-neutral-400"}`} data-testid="analysis-message">
+        <p className={`text-caption ${phase === "error" ? "text-status-danger" : "text-fg-secondary"}`} data-testid="analysis-message">
           {message}
         </p>
       )}

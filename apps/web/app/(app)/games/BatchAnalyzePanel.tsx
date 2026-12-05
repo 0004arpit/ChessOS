@@ -146,13 +146,13 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
     engineRef.current?.cancel();
   }
 
-  const sel = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm disabled:opacity-50";
+  const sel = "rounded-control border border-border-control bg-surface px-2 py-1.5 text-body-sm disabled:opacity-50";
 
   return (
-    <section className="space-y-3 rounded-lg border border-neutral-800 p-4" data-testid="batch-panel">
+    <section className="space-y-3 rounded-container border border-border p-4" data-testid="batch-panel">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-2 font-semibold">Batch analyze</h2>
-        <span className="text-xs text-neutral-500" data-testid="pending-count">
+        <span className="text-caption text-fg-tertiary" data-testid="pending-count">
           {pendingCount} pending
         </span>
         <select
@@ -186,7 +186,7 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
             type="button"
             onClick={cancel}
             disabled={!cancelArmed}
-            className="rounded border border-neutral-600 px-4 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50"
+            className="rounded-control border border-border-control px-4 py-1.5 text-body-sm hover:bg-surface-hover disabled:opacity-50"
           >
             Cancel
           </button>
@@ -195,7 +195,7 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
             type="button"
             onClick={start}
             disabled={pendingCount === 0}
-            className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-medium hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex h-8 items-center rounded-control border border-border-control px-3 text-label text-fg hover:bg-surface-hover disabled:text-fg-disabled disabled:hover:bg-transparent"
           >
             Start
           </button>
@@ -204,13 +204,13 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
 
       {running && (
         <div className="space-y-1">
-          <div className="h-2 overflow-hidden rounded bg-neutral-800">
+          <div className="h-2 overflow-hidden rounded-control bg-surface-hover">
             <div
-              className="h-full bg-emerald-500 transition-[width]"
+              className="h-full bg-fg-secondary"
               style={{ width: `${current ? Math.round(((current.index - 1 + current.pct / 100) / current.total) * 100) : 0}%` }}
             />
           </div>
-          <p className="text-xs text-neutral-400" data-testid="batch-progress">
+          <p className="text-caption text-fg-secondary" data-testid="batch-progress">
             {phase === "fetching"
               ? "Finding pending games…"
               : current
@@ -221,19 +221,19 @@ export function BatchAnalyzePanel({ pendingCount }: { pendingCount: number }) {
       )}
 
       {summary && !running && (
-        <div className="space-y-1 text-sm" data-testid="batch-summary">
-          <p className={summary.failed > 0 ? "text-orange-300" : "text-emerald-300"}>
+        <div className="space-y-1 text-body-sm" data-testid="batch-summary">
+          <p className={summary.failed > 0 ? "text-status-warning" : "text-status-success"}>
             {summary.cancelled ? "Cancelled. " : ""}Analyzed {summary.analyzed}
             {summary.failed > 0 ? `, failed ${summary.failed}` : ""}.
           </p>
           {summary.errors.slice(0, 3).map((e, i) => (
-            <p key={i} className="text-xs text-neutral-500">
+            <p key={i} className="text-caption text-fg-tertiary">
               {e}
             </p>
           ))}
         </div>
       )}
-      <p className="text-xs text-neutral-600">Runs in this tab with your browser&apos;s Stockfish; keep the tab open.</p>
+      <p className="text-caption text-fg-tertiary">Runs in this tab with your browser&apos;s Stockfish; keep the tab open.</p>
     </section>
   );
 }

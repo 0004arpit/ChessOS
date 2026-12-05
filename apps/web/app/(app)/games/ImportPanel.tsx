@@ -49,12 +49,12 @@ function BannerView({ banner }: { banner: Banner }) {
   if (!banner) return null;
   const style =
     banner.kind === "error"
-      ? "border-red-500/40 bg-red-500/10 text-red-200"
+      ? "border-border bg-surface text-status-danger"
       : banner.kind === "ok"
-        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-        : "border-sky-500/40 bg-sky-500/10 text-sky-200";
+        ? "border-border bg-surface text-status-success"
+        : "border-accent bg-accent-subtle text-fg";
   return (
-    <p role="status" data-testid="import-banner" className={`rounded border px-3 py-2 text-sm ${style}`}>
+    <p role="status" data-testid="import-banner" className={`rounded-control border px-3 py-2 text-body-sm ${style}`}>
       {banner.text}
     </p>
   );
@@ -160,9 +160,9 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
   }
 
   return (
-    <section className="space-y-3 rounded-lg border border-neutral-800 p-5">
+    <section className="space-y-3 rounded-container border border-border p-5">
       <h2 className="font-semibold">Connect Chess.com</h2>
-      <p className="text-xs text-neutral-500">
+      <p className="text-caption text-fg-tertiary">
         Imports your last 3 months of public games, newest first. Closed months are never re-downloaded. Up to 2
         usernames.
       </p>
@@ -174,21 +174,21 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
           required
           pattern="[A-Za-z0-9_\-]{3,25}"
           aria-label="Chess.com username"
-          className="flex-1 rounded border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm"
+          className="flex-1 rounded-control border border-border-control bg-surface px-3 py-2 text-body-sm"
         />
         <button
           type="submit"
           disabled={busy}
-          className="rounded bg-sky-600 px-4 py-2 text-sm font-medium hover:bg-sky-500 disabled:opacity-50"
+          className="rounded-control bg-fg text-canvas px-4 py-2 text-body-sm font-medium hover:opacity-90 disabled:opacity-50"
         >
           {busy ? "Syncing…" : "Sync"}
         </button>
-        <div className="flex basis-full items-center gap-2 text-sm">
+        <div className="flex basis-full items-center gap-2 text-body-sm">
           <select
             value={type}
             onChange={(e) => setType(e.target.value as TypeOption)}
             aria-label="Game type"
-            className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5"
+            className="rounded-control border border-border-control bg-surface px-2 py-1.5"
           >
             {TYPE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -200,7 +200,7 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
             value={countOpt}
             onChange={(e) => setCountOpt(e.target.value as CountOption)}
             aria-label="How many games"
-            className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5"
+            className="rounded-control border border-border-control bg-surface px-2 py-1.5"
           >
             {COUNT_OPTIONS.map((c) => (
               <option key={c} value={c}>
@@ -216,22 +216,22 @@ function ChessComSync({ accounts }: { accounts: { username: string; lastSyncedAt
               value={customCount}
               onChange={(e) => setCustomCount(e.target.value)}
               aria-label="Custom number of games"
-              className="w-20 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5"
+              className="w-20 rounded-control border border-border-control bg-surface px-2 py-1.5"
             />
           )}
         </div>
       </form>
       {accounts.length > 0 && (
-        <ul className="flex flex-wrap gap-2 text-xs text-neutral-400">
+        <ul className="flex flex-wrap gap-2 text-caption text-fg-secondary">
           {accounts.map((a) => (
             <li key={a.username}>
               <button
                 type="button"
                 onClick={() => setUsername(a.username)}
-                className="rounded border border-neutral-700 px-2 py-0.5 hover:bg-neutral-800"
+                className="rounded-control border border-border-strong px-2 py-0.5 hover:bg-surface-hover"
               >
                 {a.username}
-                {a.lastSyncedAt && <span className="text-neutral-600"> · synced {a.lastSyncedAt.slice(0, 10)}</span>}
+                {a.lastSyncedAt && <span className="text-fg-tertiary"> · synced {a.lastSyncedAt.slice(0, 10)}</span>}
               </button>
             </li>
           ))}
@@ -280,14 +280,14 @@ function LinkImport({ defaultUsername }: { defaultUsername: string }) {
   }
 
   return (
-    <div className="space-y-2 border-t border-neutral-800 pt-3" data-testid="link-import">
+    <div className="space-y-2 border-t border-border pt-3" data-testid="link-import">
       <form onSubmit={submit} className="flex gap-2">
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="https://www.chess.com/game/live/…"
           aria-label="Chess.com game link"
-          className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm"
+          className="min-w-0 flex-1 rounded-control border border-border-control bg-surface px-3 py-1.5 text-body-sm"
         />
         <input
           value={username}
@@ -295,12 +295,12 @@ function LinkImport({ defaultUsername }: { defaultUsername: string }) {
           placeholder="player"
           aria-label="Player username for the link"
           pattern="[A-Za-z0-9_\-]{3,25}"
-          className="w-28 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm"
+          className="w-28 rounded-control border border-border-control bg-surface px-2 py-1.5 text-body-sm"
         />
         <button
           type="submit"
           disabled={busy || !url.trim()}
-          className="rounded border border-neutral-600 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50"
+          className="rounded-control border border-border-control px-3 py-1.5 text-body-sm hover:bg-surface-hover disabled:opacity-50"
         >
           {busy ? "Importing…" : "Import link"}
         </button>
@@ -309,7 +309,7 @@ function LinkImport({ defaultUsername }: { defaultUsername: string }) {
         <div className="flex items-center gap-3">
           <BannerView banner={banner} />
           {gameId && (
-            <Link href={`/games/${gameId}`} className="text-sm text-sky-400 hover:underline" data-testid="link-import-open">
+            <Link href={`/games/${gameId}`} className="text-body-sm text-fg underline decoration-border-control underline-offset-4 hover:decoration-fg" data-testid="link-import-open">
               Open &amp; analyze →
             </Link>
           )}
@@ -381,7 +381,7 @@ function PgnUpload() {
 
   return (
     <section
-      className={`space-y-3 rounded-lg border p-5 ${dragging ? "border-sky-500 bg-sky-500/5" : "border-neutral-800"}`}
+      className={`space-y-3 rounded-container border p-5 ${dragging ? "border-accent bg-accent-subtle" : "border-border"}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -397,10 +397,10 @@ function PgnUpload() {
           rows={4}
           placeholder="Paste PGN here, or drop a .pgn file on this box (up to 200 games, 1 MB)"
           aria-label="PGN text"
-          className="w-full rounded border border-neutral-700 bg-neutral-900 px-3 py-2 font-mono text-xs"
+          className="w-full rounded-control border border-border-control bg-surface px-3 py-2 font-mono text-caption"
         />
         <div className="flex items-center gap-2">
-          <label className="cursor-pointer rounded border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800">
+          <label className="cursor-pointer rounded-control border border-border-strong px-3 py-1.5 text-body-sm hover:bg-surface-hover">
             Choose file
             <input
               type="file"
@@ -416,7 +416,7 @@ function PgnUpload() {
             value={color}
             onChange={(e) => setColor(e.target.value as typeof color)}
             aria-label="Your color"
-            className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm"
+            className="rounded-control border border-border-control bg-surface px-2 py-1.5 text-body-sm"
           >
             <option value="auto">I played: detect</option>
             <option value="white">I played White</option>
@@ -425,7 +425,7 @@ function PgnUpload() {
           <button
             type="submit"
             disabled={busy || !pgn.trim()}
-            className="ml-auto rounded bg-sky-600 px-4 py-1.5 text-sm font-medium hover:bg-sky-500 disabled:opacity-50"
+            className="ml-auto inline-flex h-8 items-center rounded-control border border-border-control px-3 text-label text-fg hover:bg-surface-hover disabled:text-fg-disabled disabled:hover:bg-transparent"
           >
             {busy ? "Uploading…" : "Upload"}
           </button>

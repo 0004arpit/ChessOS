@@ -76,7 +76,7 @@ export default async function PuzzlesPage({
     return (
       <div className="space-y-4">
         <Header />
-        <p className="text-red-400">Could not load your puzzles. Try again in a moment.</p>
+        <p className="text-status-danger">Could not load your puzzles. Try again in a moment.</p>
       </div>
     );
   }
@@ -121,22 +121,22 @@ export default async function PuzzlesPage({
     return s ? `/puzzles?${s}` : "/puzzles";
   };
   const chip = (active: boolean) =>
-    `rounded-full border px-3 py-1 text-xs ${active ? "border-sky-500 bg-sky-500/10 text-sky-200" : "border-neutral-700 text-neutral-400 hover:bg-neutral-800"}`;
+    `rounded-control border px-2.5 py-1 text-label ${active ? "border-fg text-fg" : "border-border text-fg-secondary hover:bg-surface-hover hover:text-fg"}`;
   const tabCls = (active: boolean) =>
-    `rounded-t border-b-2 px-4 py-2 text-sm ${active ? "border-sky-500 font-medium text-white" : "border-transparent text-neutral-400 hover:text-neutral-200"}`;
+    `rounded-t border-b-2 px-4 py-2 text-body-sm ${active ? "border-accent font-medium text-fg" : "border-transparent text-fg-secondary hover:text-fg"}`;
 
   return (
     <div className="space-y-6">
       <Header />
-      <p className="text-sm text-neutral-400" data-testid="puzzle-summary">
+      <p className="text-body-sm text-fg-secondary" data-testid="puzzle-summary">
         {totalPuzzles} puzzle{totalPuzzles === 1 ? "" : "s"} from your own games · {counts.due} due now. Solved
         puzzles come back after 1, 6, then more days; failed ones come back tomorrow.
       </p>
 
-      <nav className="flex gap-1 border-b border-neutral-800" aria-label="Puzzle status" data-testid="status-tabs">
+      <nav className="flex gap-1 border-b border-border" aria-label="Puzzle status" data-testid="status-tabs">
         {TABS.map((t) => (
           <Link key={t.value} href={href(t.value, motif)} className={tabCls(tab === t.value)} data-testid={`tab-${t.value}`} aria-current={tab === t.value ? "page" : undefined}>
-            {t.label} <span className="text-xs text-neutral-500">({counts[t.value]})</span>
+            {t.label} <span className="text-caption text-fg-tertiary">({counts[t.value]})</span>
           </Link>
         ))}
       </nav>
@@ -157,11 +157,11 @@ export default async function PuzzlesPage({
       )}
 
       {session.length === 0 ? (
-        <div className="rounded-lg border border-neutral-800 p-5 text-sm text-neutral-400" data-testid="puzzles-empty">
+        <div className="max-w-prose text-body text-fg-secondary" data-testid="puzzles-empty">
           {totalPuzzles === 0 ? (
             <>
               No puzzles yet. They are made from your mistakes and blunders when you{" "}
-              <Link href="/games" className="text-sky-400 hover:underline">
+              <Link href="/games" className="text-fg underline decoration-border-control underline-offset-4 hover:decoration-fg">
                 analyze a game
               </Link>
               .
@@ -169,14 +169,14 @@ export default async function PuzzlesPage({
           ) : motif && inTabCount > 0 ? (
             <>
               No {tab === "all" ? "" : `${tab} `}puzzles with this theme.{" "}
-              <Link href={href(tab, null)} className="text-sky-400 hover:underline">
+              <Link href={href(tab, null)} className="text-fg underline decoration-border-control underline-offset-4 hover:decoration-fg">
                 Show all themes
               </Link>
             </>
           ) : tab === "due" ? (
             <>
               Nothing due right now. Come back later, or{" "}
-              <Link href={href("solved", null)} className="text-sky-400 hover:underline">
+              <Link href={href("solved", null)} className="text-fg underline decoration-border-control underline-offset-4 hover:decoration-fg">
                 replay solved puzzles
               </Link>
               .
@@ -184,7 +184,7 @@ export default async function PuzzlesPage({
           ) : tab === "solved" ? (
             <>
               No solved puzzles yet.{" "}
-              <Link href={href("due", null)} className="text-sky-400 hover:underline">
+              <Link href={href("due", null)} className="text-fg underline decoration-border-control underline-offset-4 hover:decoration-fg">
                 Start with the due ones
               </Link>
               .
@@ -208,19 +208,6 @@ export default async function PuzzlesPage({
 
 function Header() {
   return (
-    <div className="flex items-center justify-between">
-      <h1 className="text-2xl font-bold">Puzzles</h1>
-      <nav className="flex gap-4 text-sm">
-        <Link href="/insights" className="text-sky-400 hover:underline">
-          Insights
-        </Link>
-        <Link href="/games" className="text-sky-400 hover:underline">
-          Games
-        </Link>
-        <Link href="/dashboard" className="text-sky-400 hover:underline">
-          Dashboard
-        </Link>
-      </nav>
-    </div>
+    <h1 className="text-h1">Puzzles</h1>
   );
 }

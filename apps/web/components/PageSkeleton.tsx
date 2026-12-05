@@ -4,7 +4,7 @@
  * Pulse only (opacity), no spinners. Shapes roughly match each page to limit layout shift.
  */
 function Bar({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse rounded bg-neutral-800/80 ${className}`} />;
+  return <div className={`animate-pulse rounded-control bg-surface-hover ${className}`} />;
 }
 
 function Header() {
@@ -46,7 +46,7 @@ export function PageSkeleton({ variant }: { variant: "dashboard" | "list" | "boa
       )}
       {variant === "board" && (
         <div className="flex gap-6">
-          <Bar className="aspect-square w-[480px] shrink-0" />
+          <Bar className="aspect-square w-120 shrink-0" />
           <div className="flex-1 space-y-3">
             <Bar className="h-24" />
             <Bar className="h-10" />

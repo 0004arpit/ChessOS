@@ -6,55 +6,81 @@ import { type MoveClass, formatEval, moveClassFromCode, winPercentFromEval } fro
 const W = 800;
 const H = 140;
 
-const DOT: Partial<Record<MoveClass, string>> = {
-  inaccuracy: "#facc15",
-  mistake: "#fb923c",
-  blunder: "#ef4444",
+/** Only events worth attention get a mark (DESIGN.md §9). The glyph goes in the label and title. */
+const MARK: Partial<Record<MoveClass, { glyph: string; fill: string; text: string }>> = {
+  inaccuracy: { glyph: "?!", fill: "fill-move-inaccuracy", text: "text-move-inaccuracy" },
+  mistake: { glyph: "?", fill: "fill-move-mistake", text: "text-move-mistake" },
+  blunder: { glyph: "??", fill: "fill-move-blunder", text: "text-move-blunder" },
 };
 
-/** White-advantage area chart over plies. Click anywhere to jump to the nearest ply. */
+const moveLabel = (ply: number) => `${Math.ceil(ply / 2)}${ply % 2 === 1 ? "." : "…"}`;
+
+/**
+ * White's win% over plies: the light area is White's share, the dark ground Black's, the dashed
+ * line 50%. Click anywhere to jump to the nearest ply. The three biggest marked swings are
+ * labeled directly (move, SAN + glyph, eval); there is no legend.
+ */
 export function EvalGraph({
   evals,
   classes,
+  sans,
   ply,
   onSelect,
 }: {
   evals: number[];
   classes: number[];
+  /** SAN per ply index (index 0 = start position, unused). Optional; labels fall back to the move number. */
+  sans?: (string | null | undefined)[];
   ply: number;
   onSelect: (ply: number) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const n = evals.length;
-  const x = (i: number) => (n <= 1 ? 0 : (i / (n - 1)) * W);
+  const xPct = (i: number) => (n <= 1 ? 0 : (i / (n - 1)) * 100);
 
-  // The curve and the move-class dots depend only on the analysis, not on the current ply,
-  // so stepping through moves re-renders just the cursor line.
-  const chart = useMemo(() => {
+  // The curve, marks and labels depend only on the analysis, not on the current ply, so stepping
+  // through moves re-renders just the cursor line.
+  const { chart, labels } = useMemo(() => {
     const xs = (i: number) => (evals.length <= 1 ? 0 : (i / (evals.length - 1)) * W);
     const y = (e: number) => (1 - winPercentFromEval(e) / 100) * H;
     const line = evals.map((e, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${y(e).toFixed(1)}`).join(" ");
     const area = `${line} L${W},${H} L0,${H} Z`;
-    const dots = classes.map((c, i) => {
+
+    const marked = classes.flatMap((c, i) => {
       const cls = moveClassFromCode(c);
-      const color = DOT[cls];
-      if (!color) return null;
-      const e = evals[i + 1]!;
-      return (
-        <circle key={i} cx={xs(i + 1)} cy={y(e)} r={4} fill={color} stroke="#171717" strokeWidth={1}>
-          <title>{`Ply ${i + 1}: ${cls} (${formatEval(e)})`}</title>
-        </circle>
-      );
+      const mark = MARK[cls];
+      if (!mark) return [];
+      const p = i + 1;
+      const swing = Math.abs(winPercentFromEval(evals[p]!) - winPercentFromEval(evals[p - 1]!));
+      return [{ p, cls, mark, e: evals[p]!, swing }];
     });
-    return (
-      <>
-        <path d={area} fill="#e5e5e5" />
-        <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="#737373" strokeDasharray="4 4" strokeWidth={1} />
-        <path d={line} fill="none" stroke="#a3a3a3" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-        {dots}
-      </>
-    );
-  }, [evals, classes]);
+
+    const dots = marked.map(({ p, cls, mark, e }) => (
+      <circle key={p} cx={xs(p)} cy={y(e)} r={4} className={`${mark.fill} stroke-canvas`} strokeWidth={1}>
+        <title>{`${moveLabel(p)} ${sans?.[p] ?? ""}${mark.glyph} ${cls}, ${formatEval(e)}`}</title>
+      </circle>
+    ));
+
+    const top = [...marked].sort((a, b) => b.swing - a.swing).slice(0, 3);
+    return {
+      chart: (
+        <>
+          <path d={area} className="fill-eval-white" />
+          <line x1={0} x2={W} y1={H / 2} y2={H / 2} className="stroke-eval-midline" strokeDasharray="4 4" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          {dots}
+        </>
+      ),
+      labels: top.map(({ p, mark, e }) => ({
+        p,
+        left: (p / Math.max(1, evals.length - 1)) * 100,
+        top: (y(e) / H) * 100,
+        text: `${moveLabel(p)} ${sans?.[p] ?? ""}`,
+        glyph: mark.glyph,
+        glyphClass: mark.text,
+        evalText: formatEval(e).replace("-", "−"),
+      })),
+    };
+  }, [evals, classes, sans]);
 
   function click(ev: MouseEvent<SVGSVGElement>) {
     const r = ref.current?.getBoundingClientRect();
@@ -64,18 +90,37 @@ export function EvalGraph({
   }
 
   return (
-    <svg
-      ref={ref}
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="none"
-      className="h-36 w-full cursor-pointer rounded bg-neutral-800"
-      onClick={click}
-      role="img"
-      aria-label="Evaluation graph"
-      data-testid="eval-graph"
-    >
-      {chart}
-      <line x1={x(ply)} x2={x(ply)} y1={0} y2={H} stroke="#38bdf8" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-    </svg>
+    <figure className="space-y-1">
+      <div className="relative">
+        <svg
+          ref={ref}
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="block h-36 w-full cursor-pointer rounded-container bg-eval-black ring-1 ring-border-strong"
+          onClick={click}
+          role="img"
+          aria-label={`Evaluation graph over ${Math.max(0, n - 1)} plies. Marked moves: ${labels.map((l) => `${l.text}${l.glyph} ${l.evalText}`).join("; ") || "none"}.`}
+          data-testid="eval-graph"
+        >
+          {chart}
+          <line x1={(xPct(ply) / 100) * W} x2={(xPct(ply) / 100) * W} y1={0} y2={H} className="stroke-accent" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        </svg>
+        {labels.map((l) => (
+          <span
+            key={l.p}
+            aria-hidden
+            className={`pointer-events-none absolute -translate-y-full rounded-control bg-canvas px-1 font-mono text-caption whitespace-nowrap text-fg ${l.left > 70 ? "-translate-x-full" : ""}`}
+            style={{ left: `${l.left}%`, top: `calc(${l.top}% - 6px)` }}
+          >
+            {l.text}
+            <span className={l.glyphClass}>{l.glyph}</span> {l.evalText}
+          </span>
+        ))}
+      </div>
+      <figcaption className="flex justify-between font-mono text-caption tabular-nums text-fg-tertiary">
+        <span>Move 1</span>
+        <span>Move {Math.max(1, Math.ceil((n - 1) / 2))}</span>
+      </figcaption>
+    </figure>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { IconChevronDown } from "@/components/ui/icons";
+
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
@@ -73,16 +75,20 @@ export function PruneGamesPanel({ total }: { total: number }) {
     }
   }
 
-  const btn = "rounded border border-neutral-700 px-2.5 py-1 text-xs hover:bg-neutral-800 disabled:opacity-40";
+  const btn = "rounded-control border border-border-strong px-2.5 py-1 text-caption hover:bg-surface-hover disabled:opacity-40";
   const typeLabel = timeClass ? ` ${timeClass}` : "";
 
   return (
     <div className="space-y-2" data-testid="prune-panel">
-      <button type="button" className="text-xs text-neutral-400 underline-offset-2 hover:underline" onClick={() => setOpen((o) => !o)}>
-        Manage storage {open ? "▴" : "▾"}
+      <button type="button" className="inline-flex items-center gap-1.5 text-label text-fg-secondary hover:text-fg"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        Manage storage
+        <IconChevronDown size={14} className={`transition-transform duration-(--duration-fast) ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div className="space-y-2 rounded-lg border border-neutral-800 p-3 text-sm">
+        <div className="space-y-2 rounded-container border border-border p-3 text-body-sm">
           <form
             className="flex flex-wrap items-center gap-2"
             onSubmit={(e: FormEvent) => {
@@ -90,7 +96,7 @@ export function PruneGamesPanel({ total }: { total: number }) {
               ask(Math.floor(Number(custom)));
             }}
           >
-            <span className="text-neutral-400">Remove oldest</span>
+            <span className="text-fg-secondary">Remove oldest</span>
             {PRESETS.map((n) => (
               <button key={n} type="button" className={btn} disabled={busy || total === 0} onClick={() => ask(n)}>
                 {n.toLocaleString("en-US")}
@@ -104,13 +110,13 @@ export function PruneGamesPanel({ total }: { total: number }) {
               onChange={(e) => setCustom(e.target.value)}
               placeholder="N"
               aria-label="Number of oldest games to remove"
-              className="w-20 rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+              className="w-20 rounded-control border border-border-control bg-surface px-2 py-1 text-caption"
             />
             <select
               value={timeClass}
               onChange={(e) => setTimeClass(e.target.value as typeof timeClass)}
               aria-label="Only remove games of type"
-              className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+              className="rounded-control border border-border-control bg-surface px-2 py-1 text-caption"
             >
               {TYPES.map((t) => (
                 <option key={t.value} value={t.value}>
@@ -124,8 +130,8 @@ export function PruneGamesPanel({ total }: { total: number }) {
           </form>
 
           {pending !== null && (
-            <div role="alertdialog" aria-labelledby="prune-confirm" className="space-y-2 rounded border border-red-500/40 bg-red-500/10 p-3" data-testid="prune-confirm">
-              <p id="prune-confirm" className="text-red-200">
+            <div role="alertdialog" aria-labelledby="prune-confirm" className="space-y-2 rounded-control border border-border bg-surface p-3" data-testid="prune-confirm">
+              <p id="prune-confirm" className="text-status-danger">
                 This permanently deletes your oldest {pending.toLocaleString("en-US")}
                 {typeLabel} games along with their analysis, tactics, and puzzles, and updates your Insights.
               </p>
@@ -134,7 +140,7 @@ export function PruneGamesPanel({ total }: { total: number }) {
                   type="button"
                   onClick={confirm}
                   disabled={busy}
-                  className="rounded bg-red-600 px-3 py-1 text-xs font-medium hover:bg-red-500 disabled:opacity-50"
+                  className="rounded-control bg-surface px-3 py-1 text-caption font-medium hover:bg-surface disabled:opacity-50"
                 >
                   {busy ? "Deleting…" : `Delete ${pending.toLocaleString("en-US")} games`}
                 </button>
@@ -150,7 +156,7 @@ export function PruneGamesPanel({ total }: { total: number }) {
         <p
           role="status"
           data-testid="prune-banner"
-          className={`rounded border px-3 py-2 text-sm ${banner.kind === "ok" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200" : "border-red-500/40 bg-red-500/10 text-red-200"}`}
+          className={`rounded-control border px-3 py-2 text-body-sm ${banner.kind === "ok" ? "border-border bg-surface text-status-success" : "border-border bg-surface text-status-danger"}`}
         >
           {banner.text}
         </p>

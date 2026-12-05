@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import type { createClient } from "@/lib/supabase/server";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -18,7 +19,11 @@ export interface Overview {
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-export async function loadOverview(supabase: Client): Promise<{ overview: Overview; error: string | null }> {
+/**
+ * Wrapped in React `cache()`: the app shell (puzzles-due count) and the dashboard share one RPC per
+ * request, because both receive the same cached client from `getSession()`.
+ */
+export const loadOverview = cache(async (supabase: Client): Promise<{ overview: Overview; error: string | null }> => {
   const { data, error } = await supabase.rpc("user_overview").maybeSingle();
   return {
     overview: {
@@ -35,4 +40,4 @@ export async function loadOverview(supabase: Client): Promise<{ overview: Overvi
     },
     error: error ? error.message : null,
   };
-}
+});

@@ -50,12 +50,12 @@ export function LoginForm({ next }: { next: string }) {
 
   if (sentTo) {
     return (
-      <div className="space-y-2 rounded border border-emerald-900 bg-emerald-950/40 p-4 text-sm">
-        <p className="font-medium text-emerald-300">Check your inbox</p>
-        <p className="text-neutral-300">
+      <div className="space-y-2 rounded-control border border-border bg-surface p-4 text-body-sm">
+        <p className="font-medium text-status-success">Check your inbox</p>
+        <p className="text-fg">
           We sent a sign-in link to <b>{sentTo}</b>. Open it in this browser.
         </p>
-        <button type="button" className="text-sky-400 underline" onClick={() => setSentTo(null)}>
+        <button type="button" className="text-fg underline" onClick={() => setSentTo(null)}>
           Use a different method
         </button>
       </div>
@@ -69,7 +69,7 @@ export function LoginForm({ next }: { next: string }) {
           type="button"
           disabled={pending !== null}
           onClick={() => void signInWithProvider("google")}
-          className="w-full rounded border border-neutral-700 bg-neutral-900 px-4 py-2 font-medium hover:bg-neutral-800 disabled:opacity-50"
+          className="w-full rounded-control border border-border-control bg-surface px-4 py-2 font-medium hover:bg-surface-hover disabled:opacity-50"
         >
           {pending === "google" ? "Redirecting…" : "Continue with Google"}
         </button>
@@ -77,20 +77,20 @@ export function LoginForm({ next }: { next: string }) {
           type="button"
           disabled={pending !== null}
           onClick={() => void signInWithProvider("github")}
-          className="w-full rounded border border-neutral-700 bg-neutral-900 px-4 py-2 font-medium hover:bg-neutral-800 disabled:opacity-50"
+          className="w-full rounded-control border border-border-control bg-surface px-4 py-2 font-medium hover:bg-surface-hover disabled:opacity-50"
         >
           {pending === "github" ? "Redirecting…" : "Continue with GitHub"}
         </button>
       </div>
 
-      <div className="flex items-center gap-3 text-xs text-neutral-500">
-        <div className="h-px flex-1 bg-neutral-800" />
+      <div className="flex items-center gap-3 text-caption text-fg-tertiary">
+        <div className="h-px flex-1 bg-surface-hover" />
         or
-        <div className="h-px flex-1 bg-neutral-800" />
+        <div className="h-px flex-1 bg-surface-hover" />
       </div>
 
       <form onSubmit={(e) => void sendMagicLink(e)} className="space-y-2">
-        <label htmlFor="email" className="block text-sm text-neutral-300">
+        <label htmlFor="email" className="block text-body-sm text-fg">
           Email
         </label>
         <input
@@ -101,18 +101,18 @@ export function LoginForm({ next }: { next: string }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2 outline-none focus:border-sky-600"
+          className="w-full rounded-control border border-border-control bg-surface px-3 py-2 outline-none focus:border-accent"
         />
         <button
           type="submit"
           disabled={pending !== null}
-          className="w-full rounded bg-sky-600 px-4 py-2 font-medium hover:bg-sky-500 disabled:opacity-50"
+          className="w-full rounded-control bg-fg text-canvas px-4 py-2 font-medium hover:opacity-90 disabled:opacity-50"
         >
           {pending === "email" ? "Sending…" : "Email me a magic link"}
         </button>
       </form>
 
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-body-sm text-status-danger">{error}</p>}
     </div>
   );
 }

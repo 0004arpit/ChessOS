@@ -10,5 +10,5 @@ import type { Chessboard as Board } from "react-chessboard";
  */
 export const Chessboard = dynamic(() => import("react-chessboard").then((m) => m.Chessboard), {
   ssr: false,
-  loading: () => <div className="h-full w-full animate-pulse rounded bg-neutral-800/80" data-testid="board-loading" />,
+  loading: () => <div className="h-full w-full animate-pulse rounded-control bg-surface-hover" data-testid="board-loading" />,
 }) as typeof Board; // same props as the real board, so callers keep their callback types

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { analysisFromRow } from "@/lib/analysis/view";
@@ -20,7 +20,9 @@ export default async function GamePage({
 }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const rawPly = (await searchParams).ply;
+  const query = await searchParams;
+  const rawPly = query.ply;
+  const fromInsights = query.from === "insights";
   const parsedPly = plyParam.safeParse(Array.isArray(rawPly) ? rawPly[0] : rawPly);
   const initialPly = parsedPly.success ? parsedPly.data : 0;
 
@@ -49,11 +51,12 @@ export default async function GamePage({
 
   return (
     <div className="space-y-4">
-      <nav className="text-sm">
-        <Link href="/games" className="text-sky-400 hover:underline">
-          ← Games
-        </Link>
-      </nav>
+      <Breadcrumbs
+        items={[
+          fromInsights ? { label: "Insights", href: "/insights" } : { label: "Games", href: "/games" },
+          { label: `vs ${(game.user_color === "white" ? game.black_username : game.white_username) ?? "Opponent"} · ${game.played_at.slice(0, 10)}` },
+        ]}
+      />
       <GameViewer
         key={`${game.id}:${initialPly}`}
         game={{
