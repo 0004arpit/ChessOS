@@ -1,7 +1,95 @@
 @import "tailwindcss";
 
+/*
+ * Chessus Design System tokens: the spec is docs/design-system/DESIGN.md.
+ * This block mirrors lib/design-tokens.ts value for value; tests/design-tokens.test.ts fails on
+ * drift. Edit both together. (M4 adds `--color-*: initial;` here to remove Tailwind's default
+ * palette once every page uses semantic tokens.)
+ */
 @theme {
-  --breakpoint-desktop: 1024px;
+  --color-canvas: #0a0a0a;
+  --color-surface: #111111;
+  --color-surface-hover: #1a1a1a;
+  --color-border: #262626;
+  --color-border-strong: #3d3d3d;
+  --color-border-control: #6e6e6e;
+  --color-fg: #ededed;
+  --color-fg-secondary: #a1a1a1;
+  --color-fg-tertiary: #8f8f8f;
+  --color-fg-disabled: #525252;
+  --color-accent: #52a8ff;
+  --color-accent-subtle: #0d2847;
+  --color-move-blunder: #ff6166;
+  --color-move-mistake: #ff990a;
+  --color-move-inaccuracy: #f5d90a;
+  --color-move-best: #62c073;
+  --color-result-win: #62c073;
+  --color-result-loss: #ff6166;
+  --color-result-draw: #a1a1a1;
+  --color-status-success: #62c073;
+  --color-status-warning: #ff990a;
+  --color-status-danger: #ff6166;
+  --color-eval-white: #ededed;
+  --color-eval-black: #0a0a0a;
+  --color-eval-midline: #6e6e6e;
+  --color-board-light: #c8c8c8;
+  --color-board-dark: #6b6b6b;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-display: 3rem;
+  --text-display--line-height: 3.25rem;
+  --text-display--letter-spacing: -0.04em;
+  --text-display--font-weight: 600;
+  --text-h1: 2rem;
+  --text-h1--line-height: 2.5rem;
+  --text-h1--letter-spacing: -0.03em;
+  --text-h1--font-weight: 600;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 2rem;
+  --text-h2--letter-spacing: -0.02em;
+  --text-h2--font-weight: 600;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.75rem;
+  --text-h3--letter-spacing: -0.01em;
+  --text-h3--font-weight: 600;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body--letter-spacing: 0em;
+  --text-body--font-weight: 400;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-body-sm--letter-spacing: 0em;
+  --text-body-sm--font-weight: 400;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0em;
+  --text-label--font-weight: 500;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--letter-spacing: 0em;
+  --text-caption--font-weight: 400;
+  --text-kpi: 2rem;
+  --text-kpi--line-height: 2.5rem;
+  --text-kpi--letter-spacing: -0.03em;
+  --text-kpi--font-weight: 600;
+  --spacing: 0.25rem;
+  --breakpoint-tablet: 48rem;
+  --breakpoint-desktop: 64rem;
+  --breakpoint-wide: 80rem;
+  --container-content: 75rem;
+  --container-prose: 65ch;
+  --radius-control: 0.375rem;
+  --radius-container: 0.5rem;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --z-base: 0;
+  --z-sticky: 100;
+  --z-dropdown: 200;
+  --z-overlay: 300;
+  --z-toast: 500;
 }
 
 html,
